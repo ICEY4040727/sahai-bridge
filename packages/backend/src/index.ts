@@ -4,7 +4,10 @@ import { Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import { cors } from "hono/cors";
 import { runMigrations } from "./db/client";
+import { bootstrapLiveSessions } from "./live-sessions/discovery";
+import { redact } from "./live-sessions/secrets";
 import { epicById, projectEpics } from "./routes/epics";
+import externalSessions from "./routes/external-sessions";
 import filesystem from "./routes/filesystem";
 import mcp from "./routes/mcp";
 import projectRepositories from "./routes/project-repositories";
@@ -13,13 +16,16 @@ import repositories from "./routes/repositories";
 import settings from "./routes/settings";
 import sounds from "./routes/sounds";
 import { repositoryTasks, taskById } from "./routes/tasks";
-import externalSessions from "./routes/external-sessions";
-import { bootstrapLiveSessions } from "./live-sessions/discovery";
-import { redact } from "./live-sessions/secrets";
 
 runMigrations();
 
 const app = new Hono();
+app.notFound((c) =>
+  c.json(
+    { error: { code: "NOT_FOUND", message: `Not found: ${c.req.path}` } },
+    404,
+  ),
+);
 const staticDir = process.env.SAHAI_STATIC_DIR;
 const isProduction = !!staticDir;
 const staticRoot = staticDir ? resolve(staticDir) : null;
@@ -148,7 +154,18 @@ if (staticDir && staticRoot) {
   });
 }
 
-const port = Number.parseInt(process.env.API_PORT || "49382", 10);
+// 单进程模式（SAHAI_STATIC_DIR 已设置）必须由 CLI 的同一个公开端口同时提供
+// 静态资源与 API；开发态仍允许 API_PORT 指向独立后端端口供 Vite 代理使用。
+const portText = isProduction
+  ? process.env.PORT || "49381"
+  : process.env.API_PORT || "49382";
+const parsedPort = Number.parseInt(portText, 10);
+const port =
+  Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535
+    ? parsedPort
+    : isProduction
+      ? 49381
+      : 49382;
 /**
  * 默认绑 `::`（IPv6 双栈），本机实测三种写法全通：
  *   127.0.0.1 ✅ / localhost ✅ / [::1] ✅

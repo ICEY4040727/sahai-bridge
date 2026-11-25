@@ -2,8 +2,8 @@ import {
   type CreateRepositoryInput,
   type CreateTaskInput,
   type OnboardRepositoryInput,
-  type OnboardRepositoryResponse,
   OnboardRepositoryInput as OnboardRepositoryInputSchema,
+  type OnboardRepositoryResponse,
   OnboardRepositoryResponse as OnboardRepositoryResponseSchema,
   Repository,
   type Repository as RepositoryType,
@@ -76,6 +76,17 @@ export async function updateTaskStatus(
 }
 
 // Quick actions
+
+/** 只读解析会话 cwd 的主仓库根路径（worktree 归一），不创建看板记录 */
+export async function resolveRepositoryPath(cwd: string): Promise<{
+  cwd: string;
+  resolvedRootPath: string;
+  fromWorktree: boolean;
+  defaultBranch: string;
+}> {
+  const query = new URLSearchParams({ cwd });
+  return fetcher(`/repositories/resolve?${query.toString()}`);
+}
 
 /** 从会话 cwd 幂等纳管 Git 仓库（worktree 自动归一到主仓库） */
 export async function onboardRepository(

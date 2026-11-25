@@ -37,6 +37,7 @@ import {
   startTask,
   updateTask,
 } from "../api";
+import { API_BASE_URL } from "../api/client";
 import { getSettings } from "../api/settings";
 import { DiffView } from "../components";
 import { LoadingAnimation } from "../components/loading-animations";
@@ -908,19 +909,15 @@ export function ChatInput({
   const [initialMessages, setInitialMessages] = useState<TaskMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
 
-  const apiBaseUrl =
-    import.meta.env.VITE_API_URL || "http://localhost:49382/v1";
-
   // Whether to enable message fetching and streaming
   const shouldFetchMessages = task.status !== "TODO" && task.status !== "Done";
 
   // Use SSE hook for real-time message updates
   const { messages: streamMessages } = useTaskMessagesStream(taskId);
 
-  // Fetch initial messages
   const fetchMessages = useCallback(async () => {
     try {
-      const response = await fetch(`${apiBaseUrl}/tasks/${taskId}/messages`);
+      const response = await fetch(`${API_BASE_URL}/tasks/${taskId}/messages`);
       if (response.ok) {
         const data = await response.json();
         setInitialMessages(data);

@@ -2,18 +2,18 @@ import { basename } from "node:path";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import {
-  OnboardRepositoryInput as OnboardRepositoryInputSchema,
-  OnboardRepositoryResponse as OnboardRepositoryResponseSchema,
   type OnboardRepositoryInput,
+  OnboardRepositoryInput as OnboardRepositoryInputSchema,
   type OnboardRepositoryResponse,
+  OnboardRepositoryResponse as OnboardRepositoryResponseSchema,
 } from "../../../shared/index.js";
 import { db } from "../db/client";
 import { repositories } from "../db/schema";
 import { notFound } from "../lib/errors";
 import { openInFileExplorer, openInTerminal } from "../lib/shell";
 import {
-  GitError,
   convertToGitHubUrl,
+  GitError,
   getRemoteUrl,
   listBranches,
   normalizeRepoPath,
@@ -52,6 +52,30 @@ app.post("/", async (c) => {
 
   await db.insert(repositories).values(newRepository);
   return c.json(newRepository, 201);
+});
+
+// GET /v1/repositories/resolve - 只读解析会话 cwd 的主仓库根路径
+// 必须在 /:id 之前注册；只做解析，不创建记录，供 /sessions 识别已纳管仓库。
+app.get("/resolve", async (c) => {
+  const cwd = c.req.query("cwd")?.trim();
+  if (!cwd) {
+    return c.json(
+      { error: { code: "BAD_REQUEST", message: "cwd 不能为空" } },
+      400,
+    );
+  }
+  try {
+    const resolved = await resolveMainRepoRoot(cwd);
+    return c.json({
+      cwd,
+      resolvedRootPath: resolved.rootPath,
+      fromWorktree: resolved.fromWorktree,
+      defaultBranch: resolved.defaultBranch,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return c.json({ error: { code: "BAD_REQUEST", message } }, 400);
+  }
 });
 
 // POST /v1/repositories/onboard - 从会话 cwd 幂等纳管 Git 仓库（必须在 /:id 之前注册）

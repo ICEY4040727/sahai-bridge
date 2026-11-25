@@ -106,11 +106,7 @@ async function validateExecutablePath(raw: unknown): Promise<ValidatePathRespons
     };
   }
 
-  const hasExecutableSuffix = WINDOWS_EXECUTABLE_SUFFIXES.some((suffix) =>
-    trimmed.toLowerCase().endsWith(suffix),
-  );
-  const looksLikePath =
-    trimmed.includes("/") || trimmed.includes("\\") || hasExecutableSuffix;
+  const looksLikePath = trimmed.includes("/") || trimmed.includes("\\");
   if (!looksLikePath) {
     const found = Bun.which(trimmed);
     if (!found) {

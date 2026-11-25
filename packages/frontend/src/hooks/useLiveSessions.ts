@@ -6,7 +6,12 @@
  * D-C：正文只进内存环形窗口（N=200），刷新后不保留。
  */
 import { useAtom, useSetAtom } from "jotai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import type {
+  CreateActionInput,
+  ExternalSessionMessage,
+  UpdateConfigInput,
+} from "shared";
 import useSWR from "swr";
 import {
   dispatchLiveSessionAction,
@@ -15,23 +20,17 @@ import {
   getLiveSessionDiagnostics,
   getLiveSessionHealth,
   getLiveSessions,
-  getLiveSessionTranscript,
   getLiveSessionsStreamUrl,
+  getLiveSessionTranscript,
   parseLiveSessionEvent,
   probeLiveSessions,
   stopWatchingLiveSession,
   updateLiveSessionConfig,
 } from "../api/externalSessions";
-import type {
-  CreateActionInput,
-  ExternalSessionMessage,
-  UpdateConfigInput,
-} from "shared";
 import {
-  TRANSCRIPT_KINDS,
-  TRANSCRIPT_WINDOW_N,
   configAtom,
   diagnosticsAtom,
+  filtersAtom,
   healthAtom,
   receiptsAtom,
   sessionsAtom,
@@ -39,6 +38,8 @@ import {
   snapshotCountsAtom,
   statusEventsAtom,
   syncAtom,
+  TRANSCRIPT_KINDS,
+  TRANSCRIPT_WINDOW_N,
   transcriptAtom,
 } from "../state/liveSessions";
 import type { EventHandler } from "./useEventSource";
@@ -64,7 +65,7 @@ function mergeReceipt(
 export function useLiveSessions() {
   const [sessionMap, setSessions] = useAtom(sessionsAtom);
   const setSnapshotCounts = useSetAtom(snapshotCountsAtom);
-  const [filters, setFilters] = useState({ includeStale: false, source: "all" });
+  const [filters, setFilters] = useAtom(filtersAtom);
   const setHealth = useSetAtom(healthAtom);
   const setTranscripts = useSetAtom(transcriptAtom);
   const setStatusEvents = useSetAtom(statusEventsAtom);
@@ -73,15 +74,16 @@ export function useLiveSessions() {
   const setConfig = useSetAtom(configAtom);
   const setDiagnostics = useSetAtom(diagnosticsAtom);
 
-  // 首屏默认只拉非 stale 会话（limit=100）；勾选“显示 stale”后再拉完整列表
+  // 首屏默认只拉非 stale 会话；勾选“显示 stale”后不再截断，才能看到完整历史列表。
   const sourceParam = filters.source === "all" ? undefined : filters.source;
-  const swrKey = `/external-sessions?includeStale=${filters.includeStale}&limit=100${sourceParam ? `&source=${encodeURIComponent(sourceParam)}` : ""}`;
+  const limit = filters.includeStale ? undefined : 100;
+  const swrKey = `/external-sessions?includeStale=${filters.includeStale}${limit ? `&limit=${limit}` : ""}${sourceParam ? `&source=${encodeURIComponent(sourceParam)}` : ""}`;
   const { data, error: loadError, isLoading, mutate } = useSWR(
     swrKey,
     () =>
       getLiveSessions({
         includeStale: filters.includeStale,
-        limit: 100,
+        limit,
         source: sourceParam,
       }),
     {
@@ -313,8 +315,9 @@ export function useLiveSessions() {
   );
 
   const setFiltersFromUi = useCallback(
-    (next: { includeStale: boolean; source: string }) => setFilters(next),
-    [],
+    (next: { includeStale: boolean; source: string }) =>
+      setFilters((prev) => ({ ...prev, ...next })),
+    [setFilters],
   );
 
   return {

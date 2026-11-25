@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { $ } from "bun";
 
 export class GitError extends Error {
@@ -42,18 +42,25 @@ export async function resolveMainRepoRoot(
   }
   const topLevel = resolve(topResult.stdout.toString().trim());
 
-  const commonResult = await $`git -C ${start} rev-parse --git-common-dir`
+  const commonDirResult = await $`git -C ${start} rev-parse --git-common-dir`
+    .nothrow()
+    .quiet();
+  const gitDirResult = await $`git -C ${start} rev-parse --absolute-git-dir`
     .nothrow()
     .quiet();
   let rootPath = topLevel;
   let fromWorktree = false;
-  if (commonResult.exitCode === 0) {
-    const rawCommon = commonResult.stdout.toString().trim();
-    if (rawCommon.length > 0) {
+  if (commonDirResult.exitCode === 0 && gitDirResult.exitCode === 0) {
+    const rawCommon = commonDirResult.stdout.toString().trim();
+    const rawGitDir = gitDirResult.stdout.toString().trim();
+    if (rawCommon.length > 0 && rawGitDir.length > 0) {
       const commonDir = isAbsolute(rawCommon)
         ? resolve(rawCommon)
         : resolve(start, rawCommon);
-      if (normalizeRepoPath(commonDir) !== normalizeRepoPath(join(topLevel, ".git"))) {
+      const gitDir = resolve(rawGitDir);
+      // Only a linked worktree (its own git dir differs from the common dir)
+      // should be remapped to the common repository root.
+      if (normalizeRepoPath(gitDir) !== normalizeRepoPath(commonDir)) {
         const candidate = resolve(commonDir, "..");
         if (existsSync(candidate)) {
           rootPath = candidate;
@@ -64,14 +71,28 @@ export async function resolveMainRepoRoot(
     }
   }
 
-  const branchResult = await $`git -C ${rootPath} symbolic-ref --short HEAD`
+  // Prefer the repository's configured default branch (often origin/HEAD).
+  // `symbolic-ref HEAD` is the *current* branch and must not be used here.
+  let defaultBranch = "main";
+  const originHead = await $`git -C ${rootPath} symbolic-ref --short --quiet refs/remotes/origin/HEAD`
     .nothrow()
     .quiet();
-  const defaultBranch =
-    branchResult.exitCode === 0
-      ? branchResult.stdout.toString().trim()
-      : "main";
-  return { rootPath, fromWorktree, defaultBranch: defaultBranch || "main" };
+  if (originHead.exitCode === 0) {
+    const value = originHead.stdout.toString().trim();
+    const branch = value.startsWith("origin/")
+      ? value.slice("origin/".length)
+      : value;
+    if (branch) defaultBranch = branch;
+  } else {
+    const initDefault = await $`git -C ${rootPath} config --get init.defaultBranch`
+      .nothrow()
+      .quiet();
+    if (initDefault.exitCode === 0) {
+      const value = initDefault.stdout.toString().trim();
+      if (value) defaultBranch = value;
+    }
+  }
+  return { rootPath, fromWorktree, defaultBranch };
 }
 
 export async function createBranch(

@@ -16,10 +16,10 @@ import { Link, useNavigate } from "react-router-dom";
 import type {
   CreateActionInput,
   ExternalSessionMessage,
-  UpdateConfigInput,
   Repository as RepositoryType,
+  UpdateConfigInput,
 } from "shared";
-import { onboardRepository } from "../api/repositories";
+import { onboardRepository, resolveRepositoryPath } from "../api/repositories";
 import {
   ActionReceipts,
   CapabilityBar,
@@ -34,7 +34,6 @@ import {
   configAtom,
   diagnosticsAtom,
   diagnosticsOpenAtom,
-  filtersAtom,
   healthAtom,
   isolationConfirmedAtom,
   receiptsAtom,
@@ -67,13 +66,14 @@ export function LiveSessions() {
     refreshHealth,
     runProbe,
     saveConfig,
+    setFilters: setLiveSessionFilters,
+    filters: liveSessionFilters,
   } = useLiveSessions();
 
   const navigate = useNavigate();
   const [repositories, setRepositories] = useState<RepositoryType[]>([]);
   const [onboarding, setOnboarding] = useState(false);
 
-  const [filters, setFilters] = useAtom(filtersAtom);
   const [selectedId, setSelectedId] = useAtom(selectedIdAtom);
   const [isolationConfirmed, setIsolationConfirmed] = useAtom(
     isolationConfirmedAtom,
@@ -133,15 +133,41 @@ export function LiveSessions() {
     if (!cwd) return null;
     return cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   }, [selected?.cwd]);
+  const findRepositoryByPath = useCallback(
+    (path: string) =>
+      repositories.find(
+        (repo) =>
+          repo.path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() ===
+          path,
+      ) ?? null,
+    [repositories],
+  );
+  // 只读预检查：resolve 会把 worktree 子目录归一到主仓库根路径，不会创建记录。
+  // 用它识别“会话 cwd 所在主仓库已纳管”，避免前端重复实现 git worktree 解析。
+  const [resolvedRootPath, setResolvedRootPath] = useState<string | null>(null);
+  useEffect(() => {
+    setResolvedRootPath(null);
+    const cwd = selected?.cwd;
+    if (!cwd) return;
+    let active = true;
+    void resolveRepositoryPath(cwd)
+      .then((result) => {
+        if (active) setResolvedRootPath(result.resolvedRootPath);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [selected?.cwd]);
   const linkedRepository = useMemo(() => {
     if (!normalizedCwd) return null;
-    return (
-      repositories.find((repo) =>
-        repo.path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() ===
-        normalizedCwd,
-      ) ?? null
+    const direct = findRepositoryByPath(normalizedCwd);
+    if (direct) return direct;
+    if (!resolvedRootPath) return null;
+    return findRepositoryByPath(
+      resolvedRootPath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase(),
     );
-  }, [normalizedCwd, repositories]);
+  }, [findRepositoryByPath, normalizedCwd, resolvedRootPath]);
 
   const onOnboardRepository = useCallback(async () => {
     if (!selected?.cwd) return;
@@ -322,8 +348,8 @@ export function LiveSessions() {
             sessions={sessions}
             selectedId={selected?.id ?? null}
             onSelect={setSelectedId}
-            filters={filters}
-            onFiltersChange={setFilters}
+            filters={liveSessionFilters}
+            onFiltersChange={setLiveSessionFilters}
             totalCount={snapshotCounts.totalCount}
             staleCount={snapshotCounts.staleCount}
           />

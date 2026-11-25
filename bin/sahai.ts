@@ -5,7 +5,13 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
-const defaultPort = process.env.PORT || "49381";
+const parsedExternalPort = Number.parseInt(process.env.PORT || "", 10);
+const defaultPort =
+  Number.isInteger(parsedExternalPort) &&
+  parsedExternalPort >= 1 &&
+  parsedExternalPort <= 65535
+    ? String(parsedExternalPort)
+    : "49381";
 const defaultHost = process.env.HOST || "::";
 
 const { values } = parseArgs({
@@ -74,8 +80,10 @@ if (!existsSync(distDir)) {
   process.exit(1);
 }
 
-// Set environment variables
-process.env.API_PORT = String(port);
+// Single-process mode: the backend reads PORT directly when SAHAI_STATIC_DIR
+// is set. Remove any inherited dev-mode API_PORT to avoid confusion; the
+// frontend and backend then share the same listener on the CLI port.
+delete process.env.API_PORT;
 process.env.HOST = host;
 process.env.SAHAI_STATIC_DIR = distDir;
 

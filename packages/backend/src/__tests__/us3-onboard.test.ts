@@ -13,8 +13,8 @@ import {
 } from "../../../shared/index.js";
 import { db, runMigrations } from "../db/client";
 import { repositories } from "../db/schema";
-import settingsApp from "../routes/settings";
 import repositoriesApp from "../routes/repositories";
+import settingsApp from "../routes/settings";
 import { normalizeRepoPath } from "../services/git";
 
 const TEST_ROOT = resolve(import.meta.dirname, "../../data");
@@ -87,6 +87,38 @@ describe("POST /v1/settings/validate-path", () => {
       const response = await post(settingsApp, "/validate-path", { path });
       expect(ValidatePathResponseSchema.parse(await response.json()).valid).toBe(false);
     }
+  });
+});
+
+describe("GET /v1/repositories/resolve", () => {
+  test("只读解析 worktree 为主仓库根路径，不创建记录", async () => {
+    const repoRoot = join(fixtureRoot, "resolve-main");
+    mkdirSync(repoRoot, { recursive: true });
+    await $`git -C ${repoRoot} init -b main`.quiet();
+    await $`git -C ${repoRoot} config user.email test@example.invalid`.quiet();
+    await $`git -C ${repoRoot} config user.name Test`.quiet();
+    writeFileSync(join(repoRoot, "README.md"), "test");
+    await $`git -C ${repoRoot} add README.md`.quiet();
+    await $`git -C ${repoRoot} commit -m init`.quiet();
+    const worktree = join(fixtureRoot, "resolve-worktree");
+    await $`git -C ${repoRoot} worktree add -b resolve-feature ${worktree}`.quiet();
+
+    const before = await repositoriesApp.request("http://localhost/");
+    const beforeCount = ((await before.json()) as unknown[]).length;
+    const response = await repositoriesApp.request(
+      `http://localhost/resolve?cwd=${encodeURIComponent(worktree)}`,
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      resolvedRootPath: string;
+      fromWorktree: boolean;
+    };
+    expect(body.fromWorktree).toBe(true);
+    expect(normalizeRepoPath(body.resolvedRootPath)).toBe(
+      normalizeRepoPath(repoRoot),
+    );
+    const after = await repositoriesApp.request("http://localhost/");
+    expect(((await after.json()) as unknown[]).length).toBe(beforeCount);
   });
 });
 

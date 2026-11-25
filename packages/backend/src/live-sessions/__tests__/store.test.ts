@@ -4,15 +4,15 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
+import type { Capability } from "../../../../shared/index.js";
 import { db, runMigrations } from "../../db/client";
 import {
   externalSessionEvents,
   externalSessionMessages,
   externalSessions,
 } from "../../db/schema";
-import { liveSessionStore } from "../store";
 import type { DiscoveredSession } from "../adapters/types";
-import type { Capability } from "../../../../shared/index.js";
+import { liveSessionStore } from "../store";
 
 const SOURCE = "test-store";
 const createdIds: string[] = [];
@@ -118,6 +118,37 @@ describe("LiveSessionStore — upsert by dedupeKey / stale 不删行", () => {
     expect(stale?.isStale).toBe(true);
     await liveSessionStore.markStale(created.id, false);
     expect((await liveSessionStore.get(created.id))?.isStale).toBe(false);
+  });
+
+  test("listWithCounts 的 totalCount/staleCount 不受 includeStale 与 limit 影响", async () => {
+    const active = await liveSessionStore.upsert(
+      discovered("count-active"),
+      capabilities(),
+    );
+    const stale = await liveSessionStore.upsert(
+      discovered("count-stale"),
+      capabilities(),
+    );
+    createdIds.push(active.id, stale.id);
+    await liveSessionStore.markStale(stale.id, true);
+
+    const full = await liveSessionStore.listWithCounts({ source: SOURCE });
+    const activeIds = new Set(full.sessions.map((session) => session.id));
+    expect(activeIds.has(active.id)).toBe(true);
+    expect(activeIds.has(stale.id)).toBe(true);
+    expect(full.totalCount).toBeGreaterThanOrEqual(2);
+    expect(full.staleCount).toBeGreaterThanOrEqual(1);
+
+    const limited = await liveSessionStore.listWithCounts({
+      source: SOURCE,
+      includeStale: false,
+      limit: 1,
+    });
+    expect(limited.sessions).toHaveLength(1);
+    expect(limited.sessions[0].isStale).toBe(false);
+    expect(limited.totalCount).toBe(full.totalCount);
+    expect(limited.staleCount).toBe(full.staleCount);
+    expect(limited.staleCount).toBeGreaterThanOrEqual(1);
   });
 
   test("setCapabilities / updateChannelStates 读写链路分离", async () => {
