@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Bun
+# bun.lock is intentionally tracked in this recovery baseline.
+
+# Vite
+.vite/
+*.timestamp-*.mjs
+
+# Generated native helper (rebuilt by packages/backend postinstall)
+packages/backend/src/live-sessions/bin/kilo-env-read-win.exe
+
+# Temporary
+tmp/
+coverage/
+
+# Database
+packages/backend/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Local agent settings and memory
+.claude/
+.memory-bank/
