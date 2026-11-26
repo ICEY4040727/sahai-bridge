@@ -3,9 +3,9 @@
  * 严格只读：不启动进程、不注入消息、不取消任何 run。
  */
 import { describe, expect, test } from "bun:test";
-import { IsolationGuard, LiveFireBlockedError } from "../isolation";
-import { HOST_SESSION_MATCH } from "../config";
 import type { DiscoveredSession } from "../adapters/types";
+import { HOST_SESSION_MATCH } from "../config";
+import { IsolationGuard, LiveFireBlockedError } from "../isolation";
 
 function session(patch: Partial<DiscoveredSession> = {}): DiscoveredSession {
   const now = new Date().toISOString();
@@ -68,12 +68,17 @@ describe("IsolationGuard — 宿主交互会话默认永久禁实弹", () => {
   test("宿主会话即使用 isolationConfirmed=true 也不解禁，错误码 LIVE_FIRE_BLOCKED", () => {
     const guard = new IsolationGuard();
     try {
-      guard.assertLiveFireAllowed(session({ pid: HOST_SESSION_MATCH.pid }), true);
+      guard.assertLiveFireAllowed(
+        session({ pid: HOST_SESSION_MATCH.pid }),
+        true,
+      );
       expect.unreachable("宿主会话必须被拒绝");
     } catch (error) {
       expect(error).toBeInstanceOf(LiveFireBlockedError);
       expect((error as LiveFireBlockedError).code).toBe("LIVE_FIRE_BLOCKED");
-      expect((error as LiveFireBlockedError).reason).toContain("隔离验证前不实弹");
+      expect((error as LiveFireBlockedError).reason).toContain(
+        "隔离验证前不实弹",
+      );
     }
   });
 

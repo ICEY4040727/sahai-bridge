@@ -84,6 +84,9 @@ if (!existsSync(distDir)) {
 // is set. Remove any inherited dev-mode API_PORT to avoid confusion; the
 // frontend and backend then share the same listener on the CLI port.
 delete process.env.API_PORT;
+// 必须显式回写 PORT：自定义 -p 只有进入 process.env 才会被 backend 读取，
+// 否则服务实际绑定默认 49381，而 CLI 横幅与浏览器仍指向用户指定的端口。
+process.env.PORT = String(port);
 process.env.HOST = host;
 process.env.SAHAI_STATIC_DIR = distDir;
 

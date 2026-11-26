@@ -25,6 +25,7 @@ import {
   CapabilityBar,
   ConfigPanel,
   DiagnosticsPanel,
+  filterLiveSessions,
   HealthBar,
   SessionList,
   TranscriptPanel,
@@ -101,36 +102,51 @@ export function LiveSessions() {
   useEffect(() => {
     const recovered = connected && wasConnected.current === false;
     wasConnected.current = connected;
-    if (!recovered) return;
+    if (!recovered) {
+      return;
+    }
     setActionError(null);
     setConfigError(null);
   }, [connected]);
 
   useEffect(() => {
-    void fetch("/v1/repositories")
+    fetch("/v1/repositories")
       .then((response) => response.json())
       .then((data: unknown) => {
-        if (Array.isArray(data)) setRepositories(data as RepositoryType[]);
+        if (Array.isArray(data)) {
+          setRepositories(data as RepositoryType[]);
+        }
       })
       .catch(() => undefined);
   }, []);
 
   // 首屏只读 GET：健康 / 配置状态 / 诊断（不触发任何写动作）
   useEffect(() => {
-    void refreshConfig().catch(() => undefined);
-    void refreshDiagnostics().catch(() => undefined);
-    void refreshHealth().catch(() => undefined);
+    refreshConfig().catch(() => undefined);
+    refreshDiagnostics().catch(() => undefined);
+    refreshHealth().catch(() => undefined);
   }, [refreshConfig, refreshDiagnostics, refreshHealth]);
 
+  // 选中项从「列表可见集合」派生：stale / 源 / 搜索过滤后，
+  // 详情区不会停留在用户已隐藏的会话上。
+  const visibleSessions = useMemo(
+    () => filterLiveSessions(sessions, liveSessionFilters),
+    [sessions, liveSessionFilters],
+  );
   const selected = useMemo(
-    () => sessions.find((session) => session.id === selectedId) ?? sessions[0] ?? null,
-    [sessions, selectedId],
+    () =>
+      visibleSessions.find((session) => session.id === selectedId) ??
+      visibleSessions[0] ??
+      null,
+    [visibleSessions, selectedId],
   );
   const selectedKey = selected?.id ?? null;
 
   const normalizedCwd = useMemo(() => {
     const cwd = selected?.cwd;
-    if (!cwd) return null;
+    if (!cwd) {
+      return null;
+    }
     return cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   }, [selected?.cwd]);
   const findRepositoryByPath = useCallback(
@@ -148,11 +164,15 @@ export function LiveSessions() {
   useEffect(() => {
     setResolvedRootPath(null);
     const cwd = selected?.cwd;
-    if (!cwd) return;
+    if (!cwd) {
+      return;
+    }
     let active = true;
-    void resolveRepositoryPath(cwd)
+    resolveRepositoryPath(cwd)
       .then((result) => {
-        if (active) setResolvedRootPath(result.resolvedRootPath);
+        if (active) {
+          setResolvedRootPath(result.resolvedRootPath);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -160,17 +180,25 @@ export function LiveSessions() {
     };
   }, [selected?.cwd]);
   const linkedRepository = useMemo(() => {
-    if (!normalizedCwd) return null;
+    if (!normalizedCwd) {
+      return null;
+    }
     const direct = findRepositoryByPath(normalizedCwd);
-    if (direct) return direct;
-    if (!resolvedRootPath) return null;
+    if (direct) {
+      return direct;
+    }
+    if (!resolvedRootPath) {
+      return null;
+    }
     return findRepositoryByPath(
       resolvedRootPath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase(),
     );
   }, [findRepositoryByPath, normalizedCwd, resolvedRootPath]);
 
   const onOnboardRepository = useCallback(async () => {
-    if (!selected?.cwd) return;
+    if (!selected?.cwd) {
+      return;
+    }
     setOnboarding(true);
     setActionError(null);
     try {
@@ -189,9 +217,11 @@ export function LiveSessions() {
 
   // 切换会话时拉取回执与内存窗口（刷新后窗口为空，不从历史恢复）
   useEffect(() => {
-    if (!selectedKey) return;
-    void loadReceipts(selectedKey).catch(() => undefined);
-    void loadTranscript(selectedKey)
+    if (!selectedKey) {
+      return;
+    }
+    loadReceipts(selectedKey).catch(() => undefined);
+    loadTranscript(selectedKey)
       .then((response) => setTruncated(response.truncated))
       .catch(() => undefined);
   }, [selectedKey, loadReceipts, loadTranscript]);
@@ -274,8 +304,10 @@ export function LiveSessions() {
 
   const onRetry = useCallback(
     (message: ExternalSessionMessage): void => {
-      if (!selectedKey) return;
-      void onDispatch(selectedKey, {
+      if (!selectedKey) {
+        return;
+      }
+      onDispatch(selectedKey, {
         actionType: message.actionType,
         content:
           message.content && message.content.length > 0
@@ -289,7 +321,9 @@ export function LiveSessions() {
   );
 
   const onStopWatching = useCallback(async () => {
-    if (!selectedKey) return;
+    if (!selectedKey) {
+      return;
+    }
     try {
       await stopWatching(selectedKey);
       setActionError(null);
@@ -306,10 +340,12 @@ export function LiveSessions() {
         <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600">
           Live Sessions
         </span>
-        {isLoading && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
+        {isLoading && (
+          <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+        )}
         <button
           type="button"
-          onClick={() => void reconnect()}
+          onClick={() => reconnect()}
           className="ml-auto rounded-md border border-gray-300 px-2 py-1 text-xs"
         >
           重连 SSE
@@ -321,7 +357,7 @@ export function LiveSessions() {
         connected={connected}
         sseError={sseError ?? sync.error}
         probing={probing}
-        onProbe={() => void onProbe()}
+        onProbe={() => onProbe()}
         onOpenConfig={() => {
           setConfigError(null);
           setSettingsOpen(true);
@@ -332,7 +368,8 @@ export function LiveSessions() {
       {loadError && (
         <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-2 py-2 text-xs text-red-800">
           <AlertTriangle className="h-4 w-4" />
-          初始快照加载失败：{loadError}（禁止静默空列表，请检查健康条与诊断面板）
+          初始快照加载失败：{loadError}
+          （禁止静默空列表，请检查健康条与诊断面板）
         </div>
       )}
       {actionError && (
@@ -356,13 +393,7 @@ export function LiveSessions() {
         </div>
 
         <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
-          {!selected ? (
-            <div className="rounded-md border border-dashed border-gray-300 bg-white p-6 text-sm text-gray-600">
-              暂无会话可读。若源需要凭证或不可达，上方健康条会显示「需凭证 / 控制链路降级」
-              横幅并引导 PUT /config；本地正文窗口免鉴权，不受 401 影响。
-              禁止静默空列表。
-            </div>
-          ) : (
+          {selected ? (
             <>
               <div className="rounded-md border border-gray-200 bg-white p-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -390,15 +421,21 @@ export function LiveSessions() {
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-1 text-[11px] text-gray-600 md:grid-cols-3">
                   <span>externalId: {selected.externalSessionId}</span>
-                  <span>原始状态: {selected.sourceStatus ?? selected.normalizedState}</span>
+                  <span>
+                    原始状态:{" "}
+                    {selected.sourceStatus ?? selected.normalizedState}
+                  </span>
                   <span>cwd: {selected.cwd ?? "—"}</span>
                   <span>pid: {selected.pid ?? "—"}</span>
                   <span>只读: {selected.readChannelState}</span>
                   <span>控制: {selected.controlAuthState}</span>
                   <span>正文模式: {selected.transcriptMode}</span>
-                  <span>落库: {selected.storeTranscript ? "开" : "关（默认）"}</span>
                   <span>
-                    最后更新: {new Date(selected.updatedAt).toLocaleString("zh-CN")}
+                    落库: {selected.storeTranscript ? "开" : "关（默认）"}
+                  </span>
+                  <span>
+                    最后更新:{" "}
+                    {new Date(selected.updatedAt).toLocaleString("zh-CN")}
                   </span>
                 </div>
                 {selected.capabilityNotes && (
@@ -414,7 +451,9 @@ export function LiveSessions() {
                   <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2 text-[11px]">
                     {linkedRepository ? (
                       <>
-                        <span className="text-green-700">已纳管 · 打开看板</span>
+                        <span className="text-green-700">
+                          已纳管 · 打开看板
+                        </span>
                         <Link
                           to={`/repositories/${linkedRepository.id}`}
                           className="rounded border border-green-300 px-2 py-0.5 text-green-800 hover:bg-green-50"
@@ -426,7 +465,7 @@ export function LiveSessions() {
                       <button
                         type="button"
                         disabled={onboarding}
-                        onClick={() => void onOnboardRepository()}
+                        onClick={() => onOnboardRepository()}
                         className="rounded border border-blue-300 px-2 py-0.5 text-blue-700 hover:bg-blue-50 disabled:opacity-50"
                       >
                         {onboarding ? "纳管中…" : "一键纳管到看板"}
@@ -441,7 +480,7 @@ export function LiveSessions() {
                 isolationConfirmed={isolationConfirmed}
                 onIsolationConfirmedChange={setIsolationConfirmed}
                 dispatchAction={onDispatch}
-                onStopWatching={() => void onStopWatching()}
+                onStopWatching={() => onStopWatching()}
               />
 
               <TranscriptPanel
@@ -459,6 +498,12 @@ export function LiveSessions() {
                 onOpenDiagnostics={() => setDiagnosticsOpen(true)}
               />
             </>
+          ) : (
+            <div className="rounded-md border border-dashed border-gray-300 bg-white p-6 text-sm text-gray-600">
+              暂无会话可读。若源需要凭证或不可达，上方健康条会显示「需凭证 /
+              控制链路降级」 横幅并引导 PUT /config；本地正文窗口免鉴权，不受
+              401 影响。 禁止静默空列表。
+            </div>
           )}
         </div>
       </div>
@@ -475,7 +520,7 @@ export function LiveSessions() {
       {diagnosticsOpen && (
         <DiagnosticsPanel
           diagnostics={diagnostics}
-          onRefresh={() => void onRefreshDiagnostics()}
+          onRefresh={() => onRefreshDiagnostics()}
           onClose={() => setDiagnosticsOpen(false)}
         />
       )}

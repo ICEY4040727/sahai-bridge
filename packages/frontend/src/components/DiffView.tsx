@@ -48,6 +48,7 @@ export function DiffView({ diff }: DiffViewProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
       {files.map((file, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: diff 行序即文件位置，索引 key 稳定且唯一
         <FileSection key={`${file.newPath}-${index}`} file={file} />
       ))}
     </div>
@@ -55,7 +56,7 @@ export function DiffView({ diff }: DiffViewProps) {
 }
 
 function FileSection({ file }: { file: FileDiff }) {
-  const fileName = file.newPath !== "/dev/null" ? file.newPath : file.oldPath;
+  const fileName = file.newPath === "/dev/null" ? file.oldPath : file.newPath;
   const isNewFile = file.oldPath === "/dev/null";
   const isDeletedFile = file.newPath === "/dev/null";
 
@@ -185,10 +186,10 @@ function DiffLineRow({ line }: { line: DiffLine }) {
   return (
     <tr>
       <td style={lineNumberStyle}>
-        {line.type !== "addition" ? (line.oldLineNumber ?? "") : ""}
+        {line.type === "addition" ? "" : (line.oldLineNumber ?? "")}
       </td>
       <td style={lineNumberStyle}>
-        {line.type !== "deletion" ? (line.newLineNumber ?? "") : ""}
+        {line.type === "deletion" ? "" : (line.newLineNumber ?? "")}
       </td>
       <td
         style={{

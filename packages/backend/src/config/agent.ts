@@ -5,7 +5,7 @@ import { db } from "../db/client";
 import { settings } from "../db/schema";
 import { AGENT_DEFAULTS } from "./defaults";
 
-export type { AgentType, AgentConfig };
+export type { AgentConfig, AgentType };
 export { executorToAgentKey };
 
 export async function getAgentConfig(agent: AgentType): Promise<AgentConfig> {

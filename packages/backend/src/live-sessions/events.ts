@@ -9,8 +9,8 @@ import type {
   ExternalSessionMessage,
   LiveSessionEvent,
 } from "../../../shared/index.js";
-import { SSE_KEY } from "./config";
 import { createEventBus } from "../lib/sse";
+import { SSE_KEY } from "./config";
 
 const bus = createEventBus<LiveSessionEvent>();
 
@@ -24,7 +24,9 @@ export function subscribeLiveSessions(
 
 function emit(event: LiveSessionEvent, sessionKey?: string): void {
   bus.broadcast(SSE_KEY, event);
-  if (sessionKey) bus.broadcast(sessionKey, event);
+  if (sessionKey) {
+    bus.broadcast(sessionKey, event);
+  }
 }
 
 /** 增量 patch：单条会话快照，前端按 dedupeKey 就地 merge，不整表刷新 */

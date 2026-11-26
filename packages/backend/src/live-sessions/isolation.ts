@@ -12,8 +12,8 @@
  * - 「停止监视」是独立动作，绝不冒充中止。
  */
 import type { ExternalSession } from "../../../shared/index.js";
-import { HOST_SESSION_MATCH, ISOLATION_BLOCK_NOTE } from "./config";
 import type { DiscoveredSession } from "./adapters/types.js";
+import { HOST_SESSION_MATCH, ISOLATION_BLOCK_NOTE } from "./config";
 
 export class LiveFireBlockedError extends Error {
   readonly code = "LIVE_FIRE_BLOCKED" as const;
@@ -55,7 +55,9 @@ export class IsolationGuard {
     // 永久禁实弹。D-C（未经同意不落库正文，storeTranscript 默认 false）保持不变。
     // 注意：即便放行，实际 send/abort 仍需 UI 显式选中隔离会话（isolationConfirmed），
     // 故不会在用户无感知时自动注入。
-    if (session.source === "kilo") return false;
+    if (session.source === "kilo") {
+      return false;
+    }
 
     const raw = rawOf(session);
     const pid = session.pid;
@@ -69,16 +71,17 @@ export class IsolationGuard {
     const pidHit = typeof pid === "number" && pid === match.pid;
     const interactive = rawKind === match.kind || sourceStatus === match.kind;
     const hit = pidHit || interactive;
-    if (hit) this.hostDetected = true;
+    if (hit) {
+      this.hostDetected = true;
+    }
     return hit;
   }
 
   /** 默认 false；仅非宿主会话且 UI 显式选中隔离会话时放行 */
-  liveFireEnabled(
-    session: SessionLike,
-    isolationConfirmed: boolean,
-  ): boolean {
-    if (this.isHostInteractive(session)) return false;
+  liveFireEnabled(session: SessionLike, isolationConfirmed: boolean): boolean {
+    if (this.isHostInteractive(session)) {
+      return false;
+    }
     return isolationConfirmed === true;
   }
 
@@ -94,9 +97,7 @@ export class IsolationGuard {
       throw new LiveFireBlockedError(ISOLATION_BLOCK_NOTE);
     }
     if (!isolationConfirmed) {
-      throw new LiveFireBlockedError(
-        "未显式选中隔离会话，隔离验证前不实弹",
-      );
+      throw new LiveFireBlockedError("未显式选中隔离会话，隔离验证前不实弹");
     }
   }
 
@@ -118,9 +119,7 @@ export class IsolationGuard {
     return {
       hostSessionDetected: this.hostDetected,
       isolationVerified: verified,
-      note: verified
-        ? "已隔离验证"
-        : `未验证：${ISOLATION_BLOCK_NOTE}`,
+      note: verified ? "已隔离验证" : `未验证：${ISOLATION_BLOCK_NOTE}`,
     };
   }
 

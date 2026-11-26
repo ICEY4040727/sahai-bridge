@@ -60,7 +60,9 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-  if (createdIds.length === 0) return;
+  if (createdIds.length === 0) {
+    return;
+  }
   await db
     .delete(externalSessionEvents)
     .where(inArray(externalSessionEvents.sessionId, createdIds));
@@ -160,9 +162,9 @@ describe("LiveSessionStore — upsert by dedupeKey / stale 不删行", () => {
     await liveSessionStore.setCapabilities(created.id, [
       { action: "message", state: "verified", fallback: false },
     ]);
-    expect((await liveSessionStore.get(created.id))?.capabilities[0].state).toBe(
-      "verified",
-    );
+    expect(
+      (await liveSessionStore.get(created.id))?.capabilities[0].state,
+    ).toBe("verified");
     await liveSessionStore.updateChannelStates(SOURCE, {
       readChannelState: "ok",
       controlAuthState: "auth_required",

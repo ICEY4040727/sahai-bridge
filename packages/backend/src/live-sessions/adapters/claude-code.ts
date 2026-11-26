@@ -11,8 +11,9 @@
  * 控制面诚实分级：无公开 HTTP 网关 → send/abort `unsupported`，
  * resume `unknown + fallback:true`（派生新进程，非原会话继续）。
  */
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+
 import type { Dirent } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Capability } from "../../../../shared/index.js";
 import {
@@ -58,7 +59,9 @@ function toIso(value: unknown): string | null {
 }
 
 function isPidAlive(pid: number | null): boolean {
-  if (pid === null || !Number.isFinite(pid) || pid <= 0) return false;
+  if (pid === null || !Number.isFinite(pid) || pid <= 0) {
+    return false;
+  }
   try {
     process.kill(pid, 0);
     return true;
@@ -69,7 +72,9 @@ function isPidAlive(pid: number | null): boolean {
 }
 
 function readSessionJson(path: string): Record<string, unknown> | null {
-  if (!existsSync(path)) return null;
+  if (!existsSync(path)) {
+    return null;
+  }
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
     return parsed && typeof parsed === "object"
@@ -115,11 +120,16 @@ export class ClaudeCodeAdapter implements SessionSourceAdapter {
     }
 
     for (const name of sessionJsonNames) {
-      if (!isPidSessionJson(name)) continue; // 严格白名单：绝不打开 *.key
+      if (!isPidSessionJson(name)) {
+        continue; // 严格白名单：绝不打开 *.key
+      }
       const pid = Number.parseInt(name.slice(0, -5), 10);
       const meta = readSessionJson(join(this.sessionsDir, name));
-      if (!meta) continue;
-      const sessionId = asString(meta.sessionId) ?? asString(meta.id) ?? String(pid);
+      if (!meta) {
+        continue;
+      }
+      const sessionId =
+        asString(meta.sessionId) ?? asString(meta.id) ?? String(pid);
       const alive = isPidAlive(pid);
       const status = asString(meta.status) ?? "unknown";
       const startedAt = toIso(meta.startedAt);
@@ -161,11 +171,17 @@ export class ClaudeCodeAdapter implements SessionSourceAdapter {
       });
     }
 
-    const byId = new Map(active.map((session) => [session.externalSessionId, session]));
+    const byId = new Map(
+      active.map((session) => [session.externalSessionId, session]),
+    );
     const recentJsonl: { path: string; mtimeMs: number }[] = [];
     try {
-      for (const project of readdirSync(this.projectsDir, { withFileTypes: true })) {
-        if (!project.isDirectory()) continue;
+      for (const project of readdirSync(this.projectsDir, {
+        withFileTypes: true,
+      })) {
+        if (!project.isDirectory()) {
+          continue;
+        }
         const projectDir = join(this.projectsDir, project.name);
         let files: Dirent[];
         try {
@@ -174,9 +190,13 @@ export class ClaudeCodeAdapter implements SessionSourceAdapter {
           continue;
         }
         for (const file of files) {
-          if (!file.isFile() || !file.name.endsWith(".jsonl")) continue;
+          if (!(file.isFile() && file.name.endsWith(".jsonl"))) {
+            continue;
+          }
           const full = join(projectDir, file.name);
-          if (!isAllowedJsonlFile(full, this.projectsDir)) continue;
+          if (!isAllowedJsonlFile(full, this.projectsDir)) {
+            continue;
+          }
           try {
             recentJsonl.push({ path: full, mtimeMs: statSync(full).mtimeMs });
           } catch {
@@ -194,7 +214,9 @@ export class ClaudeCodeAdapter implements SessionSourceAdapter {
       CLAUDE_MAX_RECENT_FILES,
     )) {
       const meta = readJsonlMetaWindow(filePath);
-      if (!meta.sessionId) continue;
+      if (!meta.sessionId) {
+        continue;
+      }
       const updatedAt = meta.lastTs ?? new Date(mtimeMs).toISOString();
       const raw = {
         kind: "history",
@@ -237,7 +259,9 @@ export class ClaudeCodeAdapter implements SessionSourceAdapter {
     onEvent: (event: RawEvent) => void,
   ): () => void {
     const tick = (): void => {
-      jsonlTailService.tail(session, (record: RawTranscriptRecord) => onEvent(record));
+      jsonlTailService.tail(session, (record: RawTranscriptRecord) =>
+        onEvent(record),
+      );
     };
     const timer = setInterval(tick, 1000);
     (timer as unknown as { unref?: () => void }).unref?.();
@@ -299,7 +323,8 @@ export class ClaudeCodeAdapter implements SessionSourceAdapter {
   async authenticate(_config: ResolvedConfig): Promise<AuthResult> {
     return {
       state: "unreachable",
-      reason: "Claude Code 本地文件发现为只读通道，无控制面鉴权；控制按钮保持 unsupported/unknown",
+      reason:
+        "Claude Code 本地文件发现为只读通道，无控制面鉴权；控制按钮保持 unsupported/unknown",
       probedAt: nowIso(),
     };
   }

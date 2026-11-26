@@ -56,8 +56,10 @@ import type {
  */
 function kiloCommand(): string {
   const configured = KILO_BIN;
-  const isBareName = !configured.includes("/") && !configured.includes("\\");
-  const resolved = isBareName ? (Bun.which(configured) ?? configured) : configured;
+  const isBareName = !(configured.includes("/") || configured.includes("\\"));
+  const resolved = isBareName
+    ? (Bun.which(configured) ?? configured)
+    : configured;
   // Windows：裸 `kilo`（无扩展名 shim）存在但 CreateProcess/Bun.spawnSync 无法直接 exec
   // （ENOENT），故必须把可执行的 .cmd / .exe 放在裸路径之前优先返回。
   const base =
@@ -69,7 +71,9 @@ function kiloCommand(): string {
       ? [`${base}.cmd`, `${base}.exe`, `${base}.ps1`, resolved]
       : [resolved, `${resolved}.sh`];
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
+    if (existsSync(candidate)) {
+      return candidate;
+    }
   }
   return resolved;
 }
@@ -116,7 +120,9 @@ async function runKilo(args: string[]): Promise<CliResult | null> {
   } catch {
     return null;
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -148,7 +154,10 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-function failedResult(errorCode: ActionResult["errorCode"], hint: string): ActionResult {
+function failedResult(
+  errorCode: ActionResult["errorCode"],
+  hint: string,
+): ActionResult {
   return {
     ok: false,
     statusHint: hint,
@@ -277,7 +286,7 @@ export class KiloProtectedHttp {
    */
   async authProbe401To200(): Promise<ProbeResult> {
     const probedAt = nowIso();
-    if (!this.config.password || !this.config.endpoint) {
+    if (!(this.config.password && this.config.endpoint)) {
       this.verified = false;
       this.lastProbe = "auth_required";
       return {
@@ -302,13 +311,16 @@ export class KiloProtectedHttp {
           readChannelState: "ok",
           controlAuthState: "auth_required",
           readDegradeReason: null,
-          controlDegradeReason: "非 loopback 端点被拒绝，已阻止出站（NON_LOOPBACK_REJECTED）",
+          controlDegradeReason:
+            "非 loopback 端点被拒绝，已阻止出站（NON_LOOPBACK_REJECTED）",
           probedAt,
           version: null,
         };
       }
       const anonymous = await safeGet(url, null);
-      if (anonymous.status === 401) saw401 = true;
+      if (anonymous.status === 401) {
+        saw401 = true;
+      }
       const authenticated = await safeGet(url, this.getAuth());
       if (authenticated.status === 200) {
         this.prefix = prefix;
@@ -323,7 +335,9 @@ export class KiloProtectedHttp {
           version: prefix === "" ? "/session" : "/api/session",
         };
       }
-      if (authenticated.status === 401) saw401 = true;
+      if (authenticated.status === 401) {
+        saw401 = true;
+      }
     }
     this.verified = false;
     this.lastProbe = saw401 ? "401" : "auth_required";
@@ -342,7 +356,9 @@ export class KiloProtectedHttp {
   /** GET /session（受保护发现；S 级，401→200 前为 unknown） */
   async listSessions(): Promise<HttpResult> {
     const auth = this.getAuth();
-    if (!auth) return { status: 401, ok: false, body: null };
+    if (!auth) {
+      return { status: 401, ok: false, body: null };
+    }
     const result = await safeGet(
       this.buildUrl(KILO_HTTP_ENDPOINTS.listSessions),
       auth,
@@ -353,7 +369,9 @@ export class KiloProtectedHttp {
   /** GET /session/status */
   async sessionStatus(): Promise<HttpResult> {
     const auth = this.getAuth();
-    if (!auth) return { status: 401, ok: false, body: null };
+    if (!auth) {
+      return { status: 401, ok: false, body: null };
+    }
     const result = await safeGet(
       this.buildUrl(KILO_HTTP_ENDPOINTS.sessionStatus),
       auth,
@@ -364,7 +382,9 @@ export class KiloProtectedHttp {
   /** GET /session/{id}/message（确认观测 / 正文读取） */
   async getMessages(sessionId: string): Promise<HttpResult> {
     const auth = this.getAuth();
-    if (!auth) return { status: 401, ok: false, body: null };
+    if (!auth) {
+      return { status: 401, ok: false, body: null };
+    }
     const result = await safeGet(
       this.buildUrl(KILO_HTTP_ENDPOINTS.getMessages(sessionId)),
       auth,
@@ -373,7 +393,10 @@ export class KiloProtectedHttp {
   }
 
   /** POST /session/{id}/message —— D-B send 候选（S 级 / 未实弹） */
-  async injectMessage(sessionId: string, parts: unknown[]): Promise<HttpResult> {
+  async injectMessage(
+    sessionId: string,
+    parts: unknown[],
+  ): Promise<HttpResult> {
     return postJson(
       this.buildUrl(KILO_HTTP_ENDPOINTS.injectMessage(sessionId)),
       this.basicHeader(),
@@ -414,9 +437,12 @@ export class KiloProtectedHttp {
   subscribeEvents(onData: (data: string) => void): () => void {
     const controller = new AbortController();
     const auth = this.getAuth();
-    if (!auth) return () => {};
+    if (!auth) {
+      // 无 Basic 凭证时不建立 SSE；返回空退订器保持签名一致
+      return () => undefined;
+    }
     const url = this.buildUrl(KILO_HTTP_ENDPOINTS.events);
-    void (async () => {
+    (async () => {
       try {
         const response = await fetch(url, {
           method: "GET",
@@ -426,13 +452,17 @@ export class KiloProtectedHttp {
           },
           signal: controller.signal,
         });
-        if (!response.body) return;
+        if (!response.body) {
+          return;
+        }
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
         for (;;) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done) {
+            break;
+          }
           buffer += decoder.decode(value, { stream: true });
           const frames = buffer.split("\n\n");
           buffer = frames.pop() ?? "";
@@ -440,7 +470,9 @@ export class KiloProtectedHttp {
             const dataLine = frame
               .split("\n")
               .find((line) => line.startsWith("data:"));
-            if (dataLine) onData(dataLine.slice(5).trim());
+            if (dataLine) {
+              onData(dataLine.slice(5).trim());
+            }
           }
         }
       } catch {
@@ -494,27 +526,39 @@ export class KiloAdapter implements SessionSourceAdapter {
   }
 
   async discover(): Promise<DiscoveredSession[]> {
-    const result = await runKilo(["session", "list", "--format", "json", "--all"]);
-    if (!result || result.exitCode !== 0) return [];
+    const result = await runKilo([
+      "session",
+      "list",
+      "--format",
+      "json",
+      "--all",
+    ]);
+    if (!result || result.exitCode !== 0) {
+      return [];
+    }
     const parsed = parseJson(result.stdout);
     const list: unknown[] = Array.isArray(parsed)
       ? parsed
       : Array.isArray((parsed as { sessions?: unknown[] } | null)?.sessions)
-        ? ((parsed as { sessions: unknown[] }).sessions)
+        ? (parsed as { sessions: unknown[] }).sessions
         : [];
     const now = nowIso();
     const endpoint = getCachedConfig(this.id).endpoint;
     const sessions: DiscoveredSession[] = [];
     for (const item of list) {
-      if (!item || typeof item !== "object") continue;
+      if (!item || typeof item !== "object") {
+        continue;
+      }
       const record = item as Record<string, unknown>;
       const id = asString(record.id);
-      if (!id) continue;
+      if (!id) {
+        continue;
+      }
       const statusObj = record.status as Record<string, unknown> | undefined;
-      const statusType = asString(statusObj?.type) ?? asString(record.status) ?? "unknown";
+      const statusType =
+        asString(statusObj?.type) ?? asString(record.status) ?? "unknown";
       // 保守推导：CLI status.type 全 idle（V 实测），绝不臆造 running
-      const normalizedState =
-        statusType === "idle" ? "idle" : "unknown";
+      const normalizedState = statusType === "idle" ? "idle" : "unknown";
       const updated = toIso(record.updated) ?? now;
       sessions.push({
         source: this.id,
@@ -548,8 +592,14 @@ export class KiloAdapter implements SessionSourceAdapter {
     session: DiscoveredSession,
     onEvent: (event: RawEvent) => void,
   ): Promise<RawEvent[]> {
-    const result = await runKilo(["export", session.externalSessionId, "--sanitize"]);
-    if (!result || result.exitCode !== 0) return [];
+    const result = await runKilo([
+      "export",
+      session.externalSessionId,
+      "--sanitize",
+    ]);
+    if (!result || result.exitCode !== 0) {
+      return [];
+    }
     const parsed = parseJson(result.stdout) as {
       messages?: Array<Record<string, unknown>>;
     } | null;
@@ -563,7 +613,9 @@ export class KiloAdapter implements SessionSourceAdapter {
     for (const message of messages) {
       const info = (message.info ?? {}) as Record<string, unknown>;
       const messageId = asString(info.id) ?? asString(message.id);
-      if (!messageId || seen.has(messageId)) continue;
+      if (!messageId || seen.has(messageId)) {
+        continue;
+      }
       seen.add(messageId);
       const event: RawEvent = {
         dedupeKey: buildEventDedupeKey(
@@ -619,9 +671,11 @@ export class KiloAdapter implements SessionSourceAdapter {
   }
 
   private ensurePollTimer(): void {
-    if (this.pollTimer) return;
+    if (this.pollTimer) {
+      return;
+    }
     this.pollTimer = setInterval(() => {
-      void this.pollAll().catch((error: unknown) => {
+      this.pollAll().catch((error: unknown) => {
         console.warn("[kilo] pollAll failed:", redact(String(error)));
       });
     }, KILO_POLL_MS);
@@ -630,7 +684,9 @@ export class KiloAdapter implements SessionSourceAdapter {
 
   /** 串行遍历订阅会话；上一轮未结束则整轮跳过，绝不堆积 CLI 子进程。 */
   private async pollAll(): Promise<void> {
-    if (this.pollInFlight || this.subscriptions.size === 0) return;
+    if (this.pollInFlight || this.subscriptions.size === 0) {
+      return;
+    }
     this.pollInFlight = true;
     try {
       for (const { session, onEvent } of this.subscriptions.values()) {
@@ -688,10 +744,7 @@ export class KiloAdapter implements SessionSourceAdapter {
     return session.externalSessionId;
   }
 
-  async send(
-    session: DiscoveredSession,
-    text: string,
-  ): Promise<ActionResult> {
+  async send(session: DiscoveredSession, text: string): Promise<ActionResult> {
     if (!this.httpVerified) {
       return failedResult(
         "PROBE_UNKNOWN",
@@ -740,9 +793,7 @@ export class KiloAdapter implements SessionSourceAdapter {
       );
     }
     const http = this.getHttpBranch();
-    const response = await http.abortSession(
-      KiloAdapter.toSessionId(session),
-    );
+    const response = await http.abortSession(KiloAdapter.toSessionId(session));
     if (!response.ok) {
       return failedResult(
         response.status === 401 ? "AUTH_REQUIRED" : "TRANSPORT_ERROR",

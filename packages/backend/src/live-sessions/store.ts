@@ -7,35 +7,32 @@
  *   `content=NULL`，对话正文读取后即时推 SSE、不落库；库里保留控制动作与回执。
  * - `finalizeAction()` 四态定型；`findPendingOlderThan()` 支撑 10s TIMEOUT。
  */
-import { and, asc, desc, eq, lt, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, lt, notInArray, type SQL } from "drizzle-orm";
 import {
   type ActionStatus,
+  type ActionType,
+  type AuthState,
+  buildDedupeKey,
   type Capability,
+  type ErrorCodeAction,
   type ExternalSession,
   type ExternalSessionEvent,
   type ExternalSessionMessage,
-  type ActionType,
-  type AuthState,
-  type ErrorCodeAction,
   type NormalizedState,
   type PathKind,
   type ReadChannelState,
   type TranscriptMode,
-  buildDedupeKey,
 } from "../../../shared/index.js";
-import type {
-  ActionFinalPatch,
-  DiscoveredSession,
-} from "./adapters/types.js";
-import { isMockSourceEnabled } from "./config";
-import { getCachedConfig } from "./secrets";
-import { isolationGuard } from "./isolation";
 import { db } from "../db/client";
 import {
   externalSessionEvents,
   externalSessionMessages,
   externalSessions,
 } from "../db/schema";
+import type { ActionFinalPatch, DiscoveredSession } from "./adapters/types.js";
+import { isMockSourceEnabled } from "./config";
+import { isolationGuard } from "./isolation";
+import { getCachedConfig } from "./secrets";
 
 type SessionRow = typeof externalSessions.$inferSelect;
 type MessageRow = typeof externalSessionMessages.$inferSelect;
@@ -122,7 +119,8 @@ function toMessageModel(row: MessageRow): ExternalSessionMessage {
     pathKind: row.pathKind as PathKind,
     fallbackNote: row.fallbackNote,
     confirmationKind:
-      (row.confirmationKind as ExternalSessionMessage["confirmationKind"]) ?? null,
+      (row.confirmationKind as ExternalSessionMessage["confirmationKind"]) ??
+      null,
     createdAt: new Date(row.createdAt),
     deliveredAt: row.deliveredAt ? new Date(row.deliveredAt) : null,
   };
@@ -182,10 +180,7 @@ export class LiveSessionStore {
     },
   ): Promise<ExternalSession> {
     const now = new Date().toISOString();
-    const dedupeKey = buildDedupeKey(
-      session.source,
-      session.externalSessionId,
-    );
+    const dedupeKey = buildDedupeKey(session.source, session.externalSessionId);
     const existingRows = await db
       .select()
       .from(externalSessions)
@@ -219,7 +214,8 @@ export class LiveSessionStore {
       lastSeenAt: session.lastSeenAt || now,
       lastHeartbeat: session.lastHeartbeat,
       capabilities: JSON.stringify(
-        capabilities ?? (existing ? safeCapabilities(existing.capabilities) : []),
+        capabilities ??
+          (existing ? safeCapabilities(existing.capabilities) : []),
       ),
       readChannelState: channel?.readChannelState ?? session.readChannelState,
       // 控制鉴权初始 unknown，绝不预填 ok；后续由 ProbeService 更新
@@ -239,10 +235,7 @@ export class LiveSessionStore {
       .insert(externalSessions)
       .values(values)
       .onConflictDoUpdate({
-        target: [
-          externalSessions.source,
-          externalSessions.externalSessionId,
-        ],
+        target: [externalSessions.source, externalSessions.externalSessionId],
         // 不覆盖 id / createdAt / isolationVerified / isStale（保留快照与验证标记）
         set: {
           title: values.title,
@@ -282,7 +275,7 @@ export class LiveSessionStore {
   async listWithCounts(
     options: ListSessionsOptions = {},
   ): Promise<ListSessionsResult> {
-    const filters = [];
+    const filters: SQL[] = [];
     if (options.source !== undefined) {
       filters.push(eq(externalSessions.source, options.source));
     }
@@ -360,7 +353,9 @@ export class LiveSessionStore {
     if (patch.capabilityNotes !== undefined) {
       set.capabilityNotes = patch.capabilityNotes;
     }
-    if (Object.keys(set).length === 0) return;
+    if (Object.keys(set).length === 0) {
+      return;
+    }
     await db
       .update(externalSessions)
       .set(set)
@@ -382,7 +377,9 @@ export class LiveSessionStore {
       .where(eq(externalSessions.id, id));
   }
 
-  async insertMessage(input: MessageInsertInput): Promise<ExternalSessionMessage> {
+  async insertMessage(
+    input: MessageInsertInput,
+  ): Promise<ExternalSessionMessage> {
     const id = `exm_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     await db.insert(externalSessionMessages).values({
@@ -411,13 +408,21 @@ export class LiveSessionStore {
     patch: ActionFinalPatch,
   ): Promise<ExternalSessionMessage | null> {
     const set: Record<string, unknown> = { status: patch.status };
-    if (patch.errorCode !== undefined) set.errorCode = patch.errorCode;
-    if (patch.pathKind !== undefined) set.pathKind = patch.pathKind;
-    if (patch.fallbackNote !== undefined) set.fallbackNote = patch.fallbackNote;
+    if (patch.errorCode !== undefined) {
+      set.errorCode = patch.errorCode;
+    }
+    if (patch.pathKind !== undefined) {
+      set.pathKind = patch.pathKind;
+    }
+    if (patch.fallbackNote !== undefined) {
+      set.fallbackNote = patch.fallbackNote;
+    }
     if (patch.confirmationKind !== undefined) {
       set.confirmationKind = patch.confirmationKind;
     }
-    if (patch.deliveredAt !== undefined) set.deliveredAt = patch.deliveredAt;
+    if (patch.deliveredAt !== undefined) {
+      set.deliveredAt = patch.deliveredAt;
+    }
     await db
       .update(externalSessionMessages)
       .set(set)
@@ -463,7 +468,9 @@ export class LiveSessionStore {
     storeTranscript: boolean,
   ): Promise<ExternalSessionEvent | null> {
     const isTranscript = TRANSCRIPT_KINDS.has(ev.kind);
-    if (isTranscript && !storeTranscript) return null;
+    if (isTranscript && !storeTranscript) {
+      return null;
+    }
     const id = `exe_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     await db
@@ -496,7 +503,10 @@ export class LiveSessionStore {
     return rows.length > 0 ? toEventModel(rows[0]) : null;
   }
 
-  async listEvents(sessionId: string, limit = 200): Promise<ExternalSessionEvent[]> {
+  async listEvents(
+    sessionId: string,
+    limit = 200,
+  ): Promise<ExternalSessionEvent[]> {
     const rows = await db
       .select()
       .from(externalSessionEvents)

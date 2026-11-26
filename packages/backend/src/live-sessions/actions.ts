@@ -19,14 +19,11 @@ import type {
   ExternalSessionMessage,
 } from "../../../shared/index.js";
 import { getAdapter } from "./adapters/index";
-import type {
-  ActionResult,
-  DiscoveredSession,
-} from "./adapters/types.js";
-import { observe } from "./confirmation";
+import type { ActionResult, DiscoveredSession } from "./adapters/types.js";
 import { ACTION_TIMEOUT_MS } from "./config";
+import { observe } from "./confirmation";
 import { broadcastActionResult } from "./events";
-import { LiveFireBlockedError, isolationGuard } from "./isolation";
+import { isolationGuard, LiveFireBlockedError } from "./isolation";
 import { probeService } from "./probe";
 import { redact } from "./secrets";
 import { liveSessionStore } from "./store";
@@ -93,7 +90,9 @@ export class ActionService {
     input: CreateActionInput,
   ): Promise<ExternalSessionMessage> {
     const session = await liveSessionStore.get(sessionId);
-    if (!session) throw new SessionNotFoundError(sessionId);
+    if (!session) {
+      throw new SessionNotFoundError(sessionId);
+    }
 
     const actionType = input.actionType;
     const isolationConfirmed = input.isolationConfirmed === true;
@@ -135,7 +134,10 @@ export class ActionService {
       return unconfirmed;
     }
 
-    if (actionType === "message" && (!input.content || input.content.length === 0)) {
+    if (
+      actionType === "message" &&
+      (!input.content || input.content.length === 0)
+    ) {
       throw new ActionValidationError("message 动作必须提供 content");
     }
 
@@ -317,7 +319,7 @@ export class ActionService {
 
   private scheduleTimeout(messageId: string): void {
     const timer = setTimeout(() => {
-      void this.timeoutOne(messageId).catch((error: unknown) => {
+      this.timeoutOne(messageId).catch((error: unknown) => {
         console.warn("[actions] timeoutOne failed:", redact(String(error)));
       });
     }, ACTION_TIMEOUT_MS);
@@ -329,7 +331,9 @@ export class ActionService {
   async timeoutOne(messageId: string): Promise<ExternalSessionMessage | null> {
     const messages = await liveSessionStore.findPendingOlderThan(0);
     const target = messages.find((item) => item.id === messageId);
-    if (!target) return null;
+    if (!target) {
+      return null;
+    }
     return this.finalize(messageId, "failed", {
       errorCode: "TIMEOUT",
       fallbackNote: "10s 内未观测到源侧确认（ConfirmationWatcher none）",

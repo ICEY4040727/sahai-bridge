@@ -25,17 +25,23 @@ function createConnection(): Database {
   try {
     connection.run("PRAGMA busy_timeout = 3000");
   } catch {
-    console.warn("[db] busy_timeout PRAGMA unavailable, continuing with defaults");
+    console.warn(
+      "[db] busy_timeout PRAGMA unavailable, continuing with defaults",
+    );
   }
   try {
     connection.run("PRAGMA journal_mode = WAL");
   } catch {
-    console.warn("[db] WAL PRAGMA unavailable, continuing with default journal");
+    console.warn(
+      "[db] WAL PRAGMA unavailable, continuing with default journal",
+    );
   }
   try {
     connection.run("PRAGMA synchronous = NORMAL");
   } catch {
-    console.warn("[db] synchronous PRAGMA unavailable, continuing with defaults");
+    console.warn(
+      "[db] synchronous PRAGMA unavailable, continuing with defaults",
+    );
   }
   return connection;
 }
@@ -51,11 +57,16 @@ const SQLITE_SETTING_NAMES = new Set([
 
 /** 供 QA / 诊断读回当前连接上 PRAGMA 的实际值；白名单防注入。 */
 export function readSqliteSetting(name: string): unknown {
-  if (!SQLITE_SETTING_NAMES.has(name)) return null;
-  const row = sqlite.query(`PRAGMA ${name}`).get() as
-    | Record<string, unknown>
-    | null;
-  if (!row) return null;
+  if (!SQLITE_SETTING_NAMES.has(name)) {
+    return null;
+  }
+  const row = sqlite.query(`PRAGMA ${name}`).get() as Record<
+    string,
+    unknown
+  > | null;
+  if (!row) {
+    return null;
+  }
   // PRAGMA 结果列名未必等于 PRAGMA 名（如 busy_timeout 的列名是 timeout），
   // 单行单列直接取首个值，避免依赖列名假设。
   return Object.values(row)[0] ?? null;

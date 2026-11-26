@@ -28,14 +28,30 @@ describe("parseNetstat", () => {
     const byPid = Object.fromEntries(rows.map((r) => [r.pid, r]));
 
     // Kilo serve（IPv4 + IPv6）
-    expect(byPid[64076]).toEqual({ localAddress: "127.0.0.1", localPort: 5576, pid: 64076 });
-    expect(byPid[72952]).toEqual({ localAddress: "::1", localPort: 4096, pid: 72952 });
+    expect(byPid[64076]).toEqual({
+      localAddress: "127.0.0.1",
+      localPort: 5576,
+      pid: 64076,
+    });
+    expect(byPid[72952]).toEqual({
+      localAddress: "::1",
+      localPort: 4096,
+      pid: 72952,
+    });
 
     // 非 Kilo 的 loopback 监听（WorkBuddy 网关等）同样被解析
-    expect(byPid[43210]).toEqual({ localAddress: "127.0.0.1", localPort: 5577, pid: 43210 });
+    expect(byPid[43210]).toEqual({
+      localAddress: "127.0.0.1",
+      localPort: 5577,
+      pid: 43210,
+    });
 
     // 非 loopback 监听也应被解析（loopback 过滤是 discoverKiloServes 的职责，不在此层）
-    expect(byPid[1234]).toEqual({ localAddress: "10.0.0.5", localPort: 5000, pid: 1234 });
+    expect(byPid[1234]).toEqual({
+      localAddress: "10.0.0.5",
+      localPort: 5000,
+      pid: 1234,
+    });
   });
 
   test("排除 ESTABLISHED 与 UDP 行", () => {
@@ -57,7 +73,9 @@ describe("parseNetstat", () => {
       "  TCP    127.0.0.1:5576    0.0.0.0:0  LISTENING  64076", // 合法
     ].join("\n");
     const rows = parseNetstat(messy);
-    expect(rows).toEqual([{ localAddress: "127.0.0.1", localPort: 5576, pid: 64076 }]);
+    expect(rows).toEqual([
+      { localAddress: "127.0.0.1", localPort: 5576, pid: 64076 },
+    ]);
   });
 });
 

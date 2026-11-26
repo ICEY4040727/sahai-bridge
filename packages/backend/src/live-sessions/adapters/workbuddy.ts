@@ -17,10 +17,10 @@
  */
 import {
   existsSync,
-  readFileSync,
-  readdirSync,
-  watch,
   type FSWatcher,
+  readdirSync,
+  readFileSync,
+  watch,
 } from "node:fs";
 import { join } from "node:path";
 import type { Capability } from "../../../../shared/index.js";
@@ -33,11 +33,7 @@ import {
   WB_SESSIONS_DIR,
   WB_TAIL_POLL_MS,
 } from "../config";
-import {
-  bearerAuth,
-  resolveSecret,
-  safeGet,
-} from "../secrets";
+import { bearerAuth, resolveSecret, safeGet } from "../secrets";
 import { jsonlTailService } from "../transcript";
 import type {
   ActionResult,
@@ -51,7 +47,9 @@ import type {
 } from "./types.js";
 
 function readJsonFile(path: string): unknown | null {
-  if (!existsSync(path)) return null;
+  if (!existsSync(path)) {
+    return null;
+  }
   try {
     return JSON.parse(readFileSync(path, "utf8")) as unknown;
   } catch {
@@ -81,12 +79,16 @@ function nowIso(): string {
 
 /** U7：非 manual（<pid>.json）用 pid 存活性判定 */
 function isPidAlive(pid: number | null): boolean {
-  if (pid === null || !Number.isFinite(pid) || pid <= 0) return false;
+  if (pid === null || !Number.isFinite(pid) || pid <= 0) {
+    return false;
+  }
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    // EPERM 表示进程存在但属于另一权限域，不能当作进程已退出；
+    // 与 discovery.computeStale 的判定保持一致。
+    return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
@@ -120,7 +122,9 @@ function readHistoricalSessions(): Map<string, HistoricalSession> {
   const list = Array.isArray(data?.sessions) ? data.sessions : [];
   for (const item of list) {
     const conversationId = asString(item.conversationId);
-    if (!conversationId) continue;
+    if (!conversationId) {
+      continue;
+    }
     map.set(conversationId, {
       conversationId,
       workDir: asString(item.workDir),
@@ -146,7 +150,11 @@ async function fetchJson(
   url: string,
   authorization: string,
   init: RequestInit,
-): Promise<{ status: number; ok: boolean; body: Record<string, unknown> | null }> {
+): Promise<{
+  status: number;
+  ok: boolean;
+  body: Record<string, unknown> | null;
+}> {
   // 出站前强制 loopback 守卫（非 loopback 直接抛错，不发请求）
   assertLoopbackChecked(url);
   try {
@@ -175,7 +183,8 @@ async function fetchJson(
 function assertLoopbackChecked(url: string): void {
   const parsed = new URL(url);
   const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  const allowed = host === "127.0.0.1" || host === "localhost" || host === "::1";
+  const allowed =
+    host === "127.0.0.1" || host === "localhost" || host === "::1";
   if (!allowed) {
     throw new Error("NON_LOOPBACK_REJECTED：非 loopback 端点已阻止出站");
   }
@@ -205,7 +214,9 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
 
     for (const file of sessionFiles) {
       const data = readJsonFile(join(WB_SESSIONS_DIR, file));
-      if (!data || typeof data !== "object") continue;
+      if (!data || typeof data !== "object") {
+        continue;
+      }
       const record = data as Record<string, unknown>;
       const pid =
         typeof record.pid === "number"
@@ -224,7 +235,11 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
         Date.now() - new Date(lastHeartbeat).getTime() > STALE_THRESHOLD_MS;
       const stale = !pidAlive && (lastHeartbeat === null || heartbeatExpired);
       // 保守推导：不臆造 running；有存活 pid 才视为 running
-      const normalizedState = pidAlive ? "running" : stale ? "ended" : "unknown";
+      const normalizedState = pidAlive
+        ? "running"
+        : stale
+          ? "ended"
+          : "unknown";
       // 同一 UUID merge 到 conversation:<id>；pid 文件只用于存活判定
       const externalSessionId = `conversation:${conversationId}`;
       seen.add(conversationId);
@@ -260,7 +275,9 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
 
     // 历史会话（app/sessions.json 中没有对应实时 pid 文件）→ 保留快照、标 stale
     for (const history of historical.values()) {
-      if (seen.has(history.conversationId)) continue;
+      if (seen.has(history.conversationId)) {
+        continue;
+      }
       sessions.push({
         source: this.id,
         externalSessionId: `conversation:${history.conversationId}`,
@@ -304,7 +321,9 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
       const key = session.externalSessionId;
       // 只在秒级心跳变化时发一条状态事件，避免刷屏
       const bucket = now.slice(0, 16);
-      if (this.lastMetaBySession.get(key) === bucket) return;
+      if (this.lastMetaBySession.get(key) === bucket) {
+        return;
+      }
       this.lastMetaBySession.set(key, bucket);
       onEvent({
         dedupeKey: `workbuddy:${key}:sessions-watch:${bucket}`,
@@ -336,7 +355,9 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
     jsonlTailService.tail(session, (record) => onEvent(record));
 
     return () => {
-      for (const timer of timers) clearInterval(timer);
+      for (const timer of timers) {
+        clearInterval(timer);
+      }
       watcher?.close();
     };
   }
@@ -395,7 +416,8 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
         probedAt: nowIso(),
       };
     }
-    const endpoint = config.endpoint ?? resolved.endpoint ?? WB_DEFAULT_ENDPOINT;
+    const endpoint =
+      config.endpoint ?? resolved.endpoint ?? WB_DEFAULT_ENDPOINT;
     const url = `${endpoint.replace(/\/$/, "")}${WB_HTTP_ENDPOINTS.status}`;
     try {
       const result = await safeGet(url, bearerAuth(resolved.password));
@@ -418,7 +440,9 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
       return {
         state: "unreachable",
         reason:
-          error instanceof Error ? error.message : "控制链路探测失败（已阻止出站）",
+          error instanceof Error
+            ? error.message
+            : "控制链路探测失败（已阻止出站）",
         probedAt: nowIso(),
       };
     }
@@ -427,8 +451,7 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
   async health(): Promise<ProbeResult> {
     const config = resolveSecret(this.id);
     const endpoint = config.endpoint ?? WB_DEFAULT_ENDPOINT;
-    const filesOk =
-      existsSync(WB_SESSIONS_DIR) || existsSync(WB_APP_SESSIONS);
+    const filesOk = existsSync(WB_SESSIONS_DIR) || existsSync(WB_APP_SESSIONS);
     let controlAuthState: ProbeResult["controlAuthState"] = "auth_required";
     let controlDegradeReason: string | null =
       "需凭证：未配置且自动读取未开启（AC-21），只读发现不受影响";
@@ -443,7 +466,8 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
           controlDegradeReason = null;
         } else if (result.status === 401) {
           controlAuthState = "auth_required";
-          controlDegradeReason = "AUTH_REQUIRED：凭证无效，请通过 PUT /config 手工配置";
+          controlDegradeReason =
+            "AUTH_REQUIRED：凭证无效，请通过 PUT /config 手工配置";
         } else {
           controlAuthState = "unreachable";
           controlDegradeReason = `控制链路不可达：HTTP ${result.status}`;
@@ -466,13 +490,13 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
   }
 
   /** 原生注入当前活跃会话：POST /api/v1/sessions/{id}/reply {text}（不占用 ACP writer） */
-  async send(
-    session: DiscoveredSession,
-    text: string,
-  ): Promise<ActionResult> {
+  async send(session: DiscoveredSession, text: string): Promise<ActionResult> {
     const config = resolveSecret(this.id);
     if (!config.password) {
-      return failedResult("AUTH_REQUIRED", "需凭证：WorkBuddy 控制通道需要 Bearer 凭证");
+      return failedResult(
+        "AUTH_REQUIRED",
+        "需凭证：WorkBuddy 控制通道需要 Bearer 凭证",
+      );
     }
     const conversationId = conversationIdOf(session);
     if (!conversationId) {
@@ -480,7 +504,11 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
     }
     const endpoint = config.endpoint ?? WB_DEFAULT_ENDPOINT;
     const url = `${endpoint.replace(/\/$/, "")}${WB_HTTP_ENDPOINTS.reply(conversationId)}`;
-    let response: { status: number; ok: boolean; body: Record<string, unknown> | null };
+    let response: {
+      status: number;
+      ok: boolean;
+      body: Record<string, unknown> | null;
+    };
     try {
       response = await fetchJson(url, bearerAuth(config.password), {
         method: "POST",
@@ -497,15 +525,24 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
     }
     if (response.status === 409) {
       // 409「不是当前活跃会话」→ failed；不自动派生 /runs（避免静默 fallback）
-      return failedResult("TRANSPORT_ERROR", "非当前活跃会话（HTTP 409），未派生新 run");
+      return failedResult(
+        "TRANSPORT_ERROR",
+        "非当前活跃会话（HTTP 409），未派生新 run",
+      );
     }
     if (!response.ok) {
-      return failedResult("TRANSPORT_ERROR", `注入未获受理（HTTP ${response.status}）`);
+      return failedResult(
+        "TRANSPORT_ERROR",
+        `注入未获受理（HTTP ${response.status}）`,
+      );
     }
     const delivered = response.body?.delivered === true;
     if (!delivered) {
       // 「命令没抛异常」不得判成功：源侧未给 delivered:true
-      return failedResult("TRANSPORT_ERROR", "源侧未返回 delivered:true，不判成功");
+      return failedResult(
+        "TRANSPORT_ERROR",
+        "源侧未返回 delivered:true，不判成功",
+      );
     }
     return {
       ok: true,
@@ -538,7 +575,10 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
   async abort(session: DiscoveredSession): Promise<ActionResult> {
     const config = resolveSecret(this.id);
     if (!config.password) {
-      return failedResult("AUTH_REQUIRED", "需凭证：WorkBuddy 控制通道需要 Bearer 凭证");
+      return failedResult(
+        "AUTH_REQUIRED",
+        "需凭证：WorkBuddy 控制通道需要 Bearer 凭证",
+      );
     }
     const endpoint = config.endpoint ?? WB_DEFAULT_ENDPOINT;
     const authorization = bearerAuth(config.password);
@@ -565,7 +605,11 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
       );
     }
     const url = `${endpoint.replace(/\/$/, "")}${WB_HTTP_ENDPOINTS.cancelRun(runId)}`;
-    let response: { status: number; ok: boolean; body: Record<string, unknown> | null };
+    let response: {
+      status: number;
+      ok: boolean;
+      body: Record<string, unknown> | null;
+    };
     try {
       response = await fetchJson(url, authorization, {
         method: "POST",
@@ -581,11 +625,17 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
       return failedResult("AUTH_REQUIRED", "AUTH_REQUIRED：凭证无效或缺失");
     }
     if (!response.ok) {
-      return failedResult("TRANSPORT_ERROR", `取消未获受理（HTTP ${response.status}）`);
+      return failedResult(
+        "TRANSPORT_ERROR",
+        `取消未获受理（HTTP ${response.status}）`,
+      );
     }
     const status = asString(response.body?.status);
     if (status && status !== "cancelled") {
-      return failedResult("TRANSPORT_ERROR", `源侧未确认 cancelled（status=${status}）`);
+      return failedResult(
+        "TRANSPORT_ERROR",
+        `源侧未确认 cancelled（status=${status}）`,
+      );
     }
     return {
       ok: true,
@@ -617,7 +667,8 @@ export class WorkBuddyAdapter implements SessionSourceAdapter {
   ): Promise<ActionResult> {
     return {
       ok: false,
-      statusHint: "WorkBuddy resume 会派生新 run（fallback），未经隔离验证不启用",
+      statusHint:
+        "WorkBuddy resume 会派生新 run（fallback），未经隔离验证不启用",
       pathKind: "fallback",
       fallbackNote: "已创建新 run（非原会话继续）",
       errorCode: "UNSUPPORTED",

@@ -2,8 +2,9 @@
  * 0009 迁移与 AC-19 回归：三张独立表；tasks / 既有表一行不改。
  * 只读校验，不修改任何迁移文件、不触碰真实业务数据。
  */
-import { describe, expect, test } from "bun:test";
+
 import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { runMigrations } from "../../db/client";
 

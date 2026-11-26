@@ -8,42 +8,42 @@
 import { Hono } from "hono";
 import {
   type CreateActionInput,
-  type UpdateConfigInput,
   CreateActionInput as CreateActionInputSchema,
-  UpdateConfigInput as UpdateConfigInputSchema,
   type Diagnostics,
   type LiveSessionEvent,
+  type UpdateConfigInput,
+  UpdateConfigInput as UpdateConfigInputSchema,
 } from "../../../shared/index.js";
-import {
-  SSE_HEARTBEAT_MS,
-  SSE_KEY,
-  isMockSourceEnabled,
-} from "../live-sessions/config";
-import {
-  SSE_SUBSCRIPTION_KEY,
-  subscribeLiveSessions,
-} from "../live-sessions/events";
-import { createSSEStream } from "../lib/sse";
 import {
   badRequest,
   createErrorResponse,
   internalError,
   notFound,
 } from "../lib/errors";
-import { kiloAdapter } from "../live-sessions/adapters/kilo";
-import { listAdapterIds } from "../live-sessions/adapters/index";
+import { createSSEStream } from "../lib/sse";
 import {
   ActionValidationError,
-  SessionNotFoundError,
   actionService,
+  SessionNotFoundError,
 } from "../live-sessions/actions";
+import { listAdapterIds } from "../live-sessions/adapters/index";
+import { kiloAdapter } from "../live-sessions/adapters/kilo";
+import {
+  isMockSourceEnabled,
+  SSE_HEARTBEAT_MS,
+  SSE_KEY,
+} from "../live-sessions/config";
 import { discoveryService } from "../live-sessions/discovery";
+import {
+  SSE_SUBSCRIPTION_KEY,
+  subscribeLiveSessions,
+} from "../live-sessions/events";
 import { adoptRunningKiloServes } from "../live-sessions/kilo-discovery";
 import { probeService } from "../live-sessions/probe";
 import {
-  LoopbackRejectionError,
   getConfigStatus,
   getConfigStatuses,
+  LoopbackRejectionError,
   loadConfigs,
   redact,
   updateConfig,
@@ -69,7 +69,8 @@ app.get("/", async (c) => {
           ? false
           : undefined;
   const limitRaw = Number.parseInt(c.req.query("limit") ?? "", 10);
-  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : undefined;
+  const limit =
+    Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : undefined;
   const source = c.req.query("source") || undefined;
   const excludeSources = isMockSourceEnabled() ? [] : ["mock"];
   const { sessions, totalCount, staleCount } =
@@ -85,7 +86,9 @@ app.get("/", async (c) => {
 /** GET /health — 只读 / 控制分离的健康条 */
 app.get("/health", (c) => {
   const snapshot = probeService.getHealthSnapshot();
-  if (isMockSourceEnabled()) return c.json(snapshot);
+  if (isMockSourceEnabled()) {
+    return c.json(snapshot);
+  }
   return c.json({
     ...snapshot,
     sources: snapshot.sources.filter((item) => item.source !== "mock"),
@@ -117,7 +120,9 @@ app.put("/config", async (c) => {
   try {
     const result = await updateConfig(parsed.data as UpdateConfigInput);
     // 配置变更后刷新 Kilo HTTP 分支（避免持有旧凭证）与正文落库门控
-    if (parsed.data.source === "kilo") kiloAdapter.refreshHttpBranch();
+    if (parsed.data.source === "kilo") {
+      kiloAdapter.refreshHttpBranch();
+    }
     if (parsed.data.storeTranscript !== undefined) {
       jsonlTailService.setStoreTranscript(parsed.data.storeTranscript);
     }
@@ -182,7 +187,9 @@ app.get("/stream", (c) => {
 app.get("/:id/transcript", async (c) => {
   const id = c.req.param("id");
   const session = await liveSessionStore.get(id);
-  if (!session) return notFound(c, "External session");
+  if (!session) {
+    return notFound(c, "External session");
+  }
   const rawLimit = Number.parseInt(c.req.query("limit") ?? "200", 10);
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 200;
   const window = jsonlTailService.windowAsEvents(
@@ -206,7 +213,9 @@ app.get("/:id/transcript", async (c) => {
 app.get("/:id/actions", async (c) => {
   const id = c.req.param("id");
   const session = await liveSessionStore.get(id);
-  if (!session) return notFound(c, "External session");
+  if (!session) {
+    return notFound(c, "External session");
+  }
   const messages = await liveSessionStore.listMessages(id);
   return c.json({ messages });
 });
@@ -249,7 +258,9 @@ app.post("/:id/stop-watching", (c) => {
 app.get("/:id", async (c) => {
   const id = c.req.param("id");
   const session = await liveSessionStore.get(id);
-  if (!session) return notFound(c, "External session");
+  if (!session) {
+    return notFound(c, "External session");
+  }
   const events = await liveSessionStore.listEvents(id);
   const messages = await liveSessionStore.listMessages(id);
   return c.json({ session, events, messages });

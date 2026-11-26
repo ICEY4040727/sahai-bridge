@@ -1,0 +1,5 @@
+# 统一以 LF 入库，避免 Windows 工作区与 Biome lineEnding 互相拉扯。
+# .bat 保持 CRLF：cmd.exe 对批处理文件的换行更敏感。
+* text=auto eol=lf
+
+*.bat text eol=crlf

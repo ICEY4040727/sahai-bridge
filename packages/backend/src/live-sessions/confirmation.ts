@@ -6,10 +6,14 @@
  * `transcript_echo` 之一，否则保持 pending（10s 后转 failed+TIMEOUT）。
  * 正文回显不得作为唯一或必需判据。
  */
-import { CONFIRM_WINDOW_MS, WB_HTTP_ENDPOINTS } from "./config";
-import { kiloAdapter } from "./adapters/kilo";
-import type { ObservableContext, RawTranscriptRecord } from "./adapters/types.js";
+
 import type { ConfirmationKind } from "../../../shared/index.js";
+import { kiloAdapter } from "./adapters/kilo";
+import type {
+  ObservableContext,
+  RawTranscriptRecord,
+} from "./adapters/types.js";
+import { CONFIRM_WINDOW_MS, WB_HTTP_ENDPOINTS } from "./config";
 import { safeGet } from "./secrets";
 
 /** 已被其它动作消费过的 transcript_echo dedupeKey */
@@ -41,21 +45,38 @@ export function validateTranscriptEcho(
   record: RawTranscriptRecord,
   target: TranscriptEchoTarget,
 ): boolean {
-  if (record.recordType !== "message" || record.kind !== "message") return false;
-  if (record.role !== "user") return false;
-  if (!record.sourceTs) return false;
-  if (new Date(record.sourceTs).getTime() <= new Date(target.actionCreatedAt).getTime()) {
+  if (record.recordType !== "message" || record.kind !== "message") {
+    return false;
+  }
+  if (record.role !== "user") {
+    return false;
+  }
+  if (!record.sourceTs) {
+    return false;
+  }
+  if (
+    new Date(record.sourceTs).getTime() <=
+    new Date(target.actionCreatedAt).getTime()
+  ) {
     return false;
   }
   // D-C 默认不落库 / 不进 SSE 明文 → content 为 null，无法满足精确文本匹配
-  if (record.content === null || target.content === null) return false;
-  if (record.content !== target.content) return false;
-  if (consumedEchoKeys.has(record.dedupeKey)) return false;
+  if (record.content === null || target.content === null) {
+    return false;
+  }
+  if (record.content !== target.content) {
+    return false;
+  }
+  if (consumedEchoKeys.has(record.dedupeKey)) {
+    return false;
+  }
 
   const targetId = target.targetExternalSessionId.startsWith("conversation:")
     ? target.targetExternalSessionId.slice("conversation:".length)
     : target.targetExternalSessionId;
-  if (!record.dedupeKey.includes(`:${targetId}:`)) return false;
+  if (!record.dedupeKey.includes(`:${targetId}:`)) {
+    return false;
+  }
 
   consumedEchoKeys.add(record.dedupeKey);
   return true;
@@ -98,10 +119,19 @@ async function pollOnce(
   if (observable.provider === "workbuddy") {
     const endpoint = (observable.endpoint ?? "").replace(/\/$/, "");
     const auth = observable.authorization;
-    if (!endpoint || !auth) return null;
+    if (!(endpoint && auth)) {
+      return null;
+    }
     try {
-      const status = await safeGet(`${endpoint}${WB_HTTP_ENDPOINTS.status}`, auth);
-      if (status.status === 200 && status.body && typeof status.body === "object") {
+      const status = await safeGet(
+        `${endpoint}${WB_HTTP_ENDPOINTS.status}`,
+        auth,
+      );
+      if (
+        status.status === 200 &&
+        status.body &&
+        typeof status.body === "object"
+      ) {
         const body = status.body as Record<string, unknown>;
         const signature = JSON.stringify({
           busy: body.busy,
@@ -113,7 +143,10 @@ async function pollOnce(
           return { kind: "state_changed", detail: "/api/v1/status 状态变化" };
         }
         if (observable.sourceAck) {
-          return { kind: "source_ack", detail: "/api/v1/status 200 + 源侧 delivered:true" };
+          return {
+            kind: "source_ack",
+            detail: "/api/v1/status 200 + 源侧 delivered:true",
+          };
         }
       }
       const sessions = await safeGet(
@@ -125,11 +158,20 @@ async function pollOnce(
           ? (sessions.body as Array<Record<string, unknown>>)
           : [];
         const total = list.reduce(
-          (sum, item) => sum + (typeof item.messageCount === "number" ? item.messageCount : 0),
+          (sum, item) =>
+            sum +
+            (typeof item.messageCount === "number" ? item.messageCount : 0),
           0,
         );
-        if (baseline && typeof baseline.messageCountTotal === "number" && total > baseline.messageCountTotal) {
-          return { kind: "state_changed", detail: "/api/v1/sessions messageCount 增加" };
+        if (
+          baseline &&
+          typeof baseline.messageCountTotal === "number" &&
+          total > baseline.messageCountTotal
+        ) {
+          return {
+            kind: "state_changed",
+            detail: "/api/v1/sessions messageCount 增加",
+          };
         }
       }
       if (observable.runId) {
@@ -153,7 +195,9 @@ async function pollOnce(
   // Kilo：GET /session/{id}/message + /session/status + SSE GET /event（S 级）
   try {
     const http = kiloAdapter.getHttpBranch();
-    const messages = await http.getMessages(observable.session.externalSessionId);
+    const messages = await http.getMessages(
+      observable.session.externalSessionId,
+    );
     if (messages.status === 200 && observable.sourceAck) {
       return {
         kind: "source_ack",
@@ -161,7 +205,11 @@ async function pollOnce(
       };
     }
     const status = await http.sessionStatus();
-    if (status.status === 200 && baseline && baseline.kiloStatus !== JSON.stringify(status.body)) {
+    if (
+      status.status === 200 &&
+      baseline &&
+      baseline.kiloStatus !== JSON.stringify(status.body)
+    ) {
       return { kind: "state_changed", detail: "GET /session/status 状态变化" };
     }
   } catch {
@@ -188,22 +236,31 @@ export async function observe(
   targetExternalSessionId: string,
   options: ObserveOptions = {},
 ): Promise<ConfirmationKind> {
-  if (!observable) return "none";
+  if (!observable) {
+    return "none";
+  }
   const deadlineMs = options.deadlineMs ?? CONFIRM_WINDOW_MS;
   const sleep = options.sleep ?? defaultSleep;
   const deadline = Date.now() + deadlineMs;
   let best: ConfirmationKind = "none";
-  let bestDetail = "";
   let baseline: Record<string, unknown> | null = observable.baseline;
 
   // 首轮建立 baseline（只读 GET）
-  if (observable.provider === "workbuddy" && observable.endpoint && observable.authorization) {
+  if (
+    observable.provider === "workbuddy" &&
+    observable.endpoint &&
+    observable.authorization
+  ) {
     try {
       const status = await safeGet(
         `${observable.endpoint.replace(/\/$/, "")}${WB_HTTP_ENDPOINTS.status}`,
         observable.authorization,
       );
-      if (status.status === 200 && status.body && typeof status.body === "object") {
+      if (
+        status.status === 200 &&
+        status.body &&
+        typeof status.body === "object"
+      ) {
         const body = status.body as Record<string, unknown>;
         baseline = {
           ...(baseline ?? {}),
@@ -225,7 +282,6 @@ export async function observe(
     const observation = await pollOnce(observable, baseline);
     if (observation && priority(observation.kind) > priority(best)) {
       best = observation.kind;
-      bestDetail = observation.detail;
     }
     // 正文回显严格归属校验（不得作为唯一/必需判据）
     if (records.length > 0 && priority("transcript_echo") > priority(best)) {
@@ -240,16 +296,20 @@ export async function observe(
           })
         ) {
           best = "transcript_echo";
-          bestDetail = "依赖正文回显，需人工确认归属";
           break;
         }
       }
     }
-    if (best === "source_ack" || best === "run_started" || best === "state_changed") {
-      void bestDetail;
+    if (
+      best === "source_ack" ||
+      best === "run_started" ||
+      best === "state_changed"
+    ) {
       return best;
     }
-    if (Date.now() >= deadline) break;
+    if (Date.now() >= deadline) {
+      break;
+    }
     await sleep(Math.min(200, Math.max(0, deadline - Date.now())));
   }
   return best;

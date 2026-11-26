@@ -17,8 +17,43 @@ interface SessionListProps {
 }
 
 function formatTime(value: Date | null | undefined): string {
-  if (!value) return "—";
+  if (!value) {
+    return "—";
+  }
   return new Date(value).toLocaleTimeString("zh-CN", { hour12: false });
+}
+
+/**
+ * 列表可见性判定：源 / 是否含 stale / 搜索。
+ * 页面级选中逻辑也复用该函数，避免详情区展示列表中被过滤掉的会话。
+ */
+export function filterLiveSessions(
+  sessions: ExternalSession[],
+  filters: LiveSessionFilters,
+): ExternalSession[] {
+  return sessions.filter((session) => {
+    if (filters.source !== "all" && session.source !== filters.source) {
+      return false;
+    }
+    if (!filters.includeStale && session.isStale) {
+      return false;
+    }
+    if (filters.search) {
+      const haystack = [
+        session.title,
+        session.externalSessionId,
+        session.cwd,
+        session.sourceStatus,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(filters.search.toLowerCase())) {
+        return false;
+      }
+    }
+    return true;
+  });
 }
 
 export function SessionList({
@@ -31,23 +66,7 @@ export function SessionList({
   staleCount,
 }: SessionListProps) {
   const sources = Array.from(new Set(sessions.map((item) => item.source)));
-  const filtered = sessions.filter((session) => {
-    if (filters.source !== "all" && session.source !== filters.source) return false;
-    if (!filters.includeStale && session.isStale) return false;
-    if (filters.search) {
-      const haystack = [
-        session.title,
-        session.externalSessionId,
-        session.cwd,
-        session.sourceStatus,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      if (!haystack.includes(filters.search.toLowerCase())) return false;
-    }
-    return true;
-  });
+  const filtered = filterLiveSessions(sessions, filters);
 
   return (
     <div className="flex h-full flex-col">
@@ -140,7 +159,9 @@ export function SessionList({
                 )}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
-                <span>状态: {session.sourceStatus ?? session.normalizedState}</span>
+                <span>
+                  状态: {session.sourceStatus ?? session.normalizedState}
+                </span>
                 <span className="truncate">cwd: {session.cwd ?? "—"}</span>
                 <span>{formatTime(session.updatedAt)}</span>
               </div>

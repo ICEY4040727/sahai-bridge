@@ -32,13 +32,18 @@ export async function resolveMainRepoRoot(
   cwd: string,
 ): Promise<MainRepoResolution> {
   const start = resolve(cwd);
-  if (!existsSync(start)) throw new GitError(`目录不存在：${cwd}`, "");
+  if (!existsSync(start)) {
+    throw new GitError(`目录不存在：${cwd}`, "");
+  }
 
   const topResult = await $`git -C ${start} rev-parse --show-toplevel`
     .nothrow()
     .quiet();
   if (topResult.exitCode !== 0) {
-    throw new GitError(`不是有效的 Git 工作树：${cwd}`, topResult.stderr.toString());
+    throw new GitError(
+      `不是有效的 Git 工作树：${cwd}`,
+      topResult.stderr.toString(),
+    );
   }
   const topLevel = resolve(topResult.stdout.toString().trim());
 
@@ -74,22 +79,28 @@ export async function resolveMainRepoRoot(
   // Prefer the repository's configured default branch (often origin/HEAD).
   // `symbolic-ref HEAD` is the *current* branch and must not be used here.
   let defaultBranch = "main";
-  const originHead = await $`git -C ${rootPath} symbolic-ref --short --quiet refs/remotes/origin/HEAD`
-    .nothrow()
-    .quiet();
+  const originHead =
+    await $`git -C ${rootPath} symbolic-ref --short --quiet refs/remotes/origin/HEAD`
+      .nothrow()
+      .quiet();
   if (originHead.exitCode === 0) {
     const value = originHead.stdout.toString().trim();
     const branch = value.startsWith("origin/")
       ? value.slice("origin/".length)
       : value;
-    if (branch) defaultBranch = branch;
+    if (branch) {
+      defaultBranch = branch;
+    }
   } else {
-    const initDefault = await $`git -C ${rootPath} config --get init.defaultBranch`
-      .nothrow()
-      .quiet();
+    const initDefault =
+      await $`git -C ${rootPath} config --get init.defaultBranch`
+        .nothrow()
+        .quiet();
     if (initDefault.exitCode === 0) {
       const value = initDefault.stdout.toString().trim();
-      if (value) defaultBranch = value;
+      if (value) {
+        defaultBranch = value;
+      }
     }
   }
   return { rootPath, fromWorktree, defaultBranch };

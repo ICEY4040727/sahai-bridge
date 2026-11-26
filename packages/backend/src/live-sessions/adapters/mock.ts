@@ -95,7 +95,7 @@ export class MockAdapter implements SessionSourceAdapter {
     _onEvent: (event: RawEvent) => void,
   ): () => void {
     // mock 源不产生外部事件；返回可用的一次性 unsubscriber
-    return () => {};
+    return () => undefined;
   }
 
   getCapabilities(_session: DiscoveredSession): Capability[] {
@@ -138,10 +138,7 @@ export class MockAdapter implements SessionSourceAdapter {
     };
   }
 
-  async send(
-    session: DiscoveredSession,
-    _text: string,
-  ): Promise<ActionResult> {
+  async send(session: DiscoveredSession, _text: string): Promise<ActionResult> {
     return this.result(session);
   }
 

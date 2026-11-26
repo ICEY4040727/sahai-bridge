@@ -19,13 +19,13 @@ import {
 import { API_BASE_URL, apiDelete, apiPost, apiPut, fetcher } from "./client";
 
 export type {
-  TaskEvent,
-  TaskStatusChangedEvent,
-  TaskCreatedEvent,
-  TaskDeletedEvent,
+  MessageDeliveredEvent,
   MessageEvent,
   MessageQueuedEvent,
-  MessageDeliveredEvent,
+  TaskCreatedEvent,
+  TaskDeletedEvent,
+  TaskEvent,
+  TaskStatusChangedEvent,
 };
 
 export async function getTask(taskId: string): Promise<TaskType> {

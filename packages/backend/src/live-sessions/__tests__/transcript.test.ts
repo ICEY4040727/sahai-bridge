@@ -2,12 +2,19 @@
  * WorkBuddy 正文 tail 单测（架构 §5.7 / AC-20 / AC-23 / AC-24）。
  * 全程只读写项目内临时目录，不触碰系统临时目录、不碰任何真实会话文件。
  */
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { JsonlTailService } from "../transcript";
-import { WB_TASKS_DIR } from "../config";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
 import type { DiscoveredSession, RawTranscriptRecord } from "../adapters/types";
+import { WB_TASKS_DIR } from "../config";
+import { JsonlTailService } from "../transcript";
 
 const TEST_ROOT = resolve(import.meta.dirname, "../../../data");
 const CWD = "Sahai\\Worktree\\Backend";
@@ -55,15 +62,13 @@ beforeAll(() => {
   mkdirSync(join(tempDir, CWD_SLUG), {
     recursive: true,
   });
-  jsonlPath = join(
-    tempDir,
-    CWD_SLUG,
-    `${CONVERSATION_ID}.jsonl`,
-  );
+  jsonlPath = join(tempDir, CWD_SLUG, `${CONVERSATION_ID}.jsonl`);
 });
 
 afterAll(() => {
-  if (tempDir) rmSync(tempDir, { recursive: true, force: true });
+  if (tempDir) {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 });
 
 describe("JsonlTailService — 路径映射 / 任务清单排除 / 类型映射", () => {
@@ -80,9 +85,7 @@ describe("JsonlTailService — 路径映射 / 任务清单排除 / 类型映射"
 
   test("tasks/<id>/1.json 显式排除，projects/*.jsonl 不误判", () => {
     const tail = new JsonlTailService({ projectsDir: tempDir });
-    expect(
-      tail.isTasksOneJson(join(WB_TASKS_DIR, "abc", "1.json")),
-    ).toBe(true);
+    expect(tail.isTasksOneJson(join(WB_TASKS_DIR, "abc", "1.json"))).toBe(true);
     expect(tail.isTasksOneJson(jsonlPath)).toBe(false);
   });
 
@@ -91,7 +94,9 @@ describe("JsonlTailService — 路径映射 / 任务清单排除 / 类型映射"
     expect(tail.mapRecordTypeToKind("message")).toBe("message");
     expect(tail.mapRecordTypeToKind("reasoning")).toBe("reasoning");
     expect(tail.mapRecordTypeToKind("function_call")).toBe("tool_call");
-    expect(tail.mapRecordTypeToKind("function_call_result")).toBe("tool_result");
+    expect(tail.mapRecordTypeToKind("function_call_result")).toBe(
+      "tool_result",
+    );
     expect(tail.mapRecordTypeToKind("session-meta")).toBe("meta");
     expect(tail.mapRecordTypeToKind("ai-title")).toBe("title");
     expect(tail.mapRecordTypeToKind("file-history-snapshot")).toBe("snapshot");
@@ -100,10 +105,7 @@ describe("JsonlTailService — 路径映射 / 任务清单排除 / 类型映射"
 
   test("正文文件未找到 → not_ready「正文文件未就绪」，不空白", () => {
     const tail = new JsonlTailService({ projectsDir: tempDir });
-    const result = tail.tail(
-      session(),
-      () => undefined,
-    );
+    const result = tail.tail(session(), () => undefined);
     expect(result.status).toBe("not_ready");
     expect(result.reason).toContain("正文文件未就绪");
   });
@@ -156,7 +158,9 @@ describe("JsonlTailService — byte-offset 增量 / 半行保留 / 截断回退 
     writeFileSync(jsonlPath, line("message", "r1", "A"), "utf8");
     const second = tail.tail(session());
     expect(second.status).toBe("ok");
-    expect(second.records.map((item) => item.sourceRecordId)).not.toContain("r1");
+    expect(second.records.map((item) => item.sourceRecordId)).not.toContain(
+      "r1",
+    );
     expect(
       second.records.some((item) => item.recordType === "sahai-rewrite"),
     ).toBe(true);

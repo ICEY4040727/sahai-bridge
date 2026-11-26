@@ -41,14 +41,20 @@ export function computeStale(
     raw?: Record<string, unknown>;
   } & ({ updatedAt: string } | { updatedAt: Date }),
 ): boolean {
-  if (session.raw?.stale === true) return true;
+  if (session.raw?.stale === true) {
+    return true;
+  }
   const pid = session.pid ?? null;
   if (pid !== null && pid > 0) {
     try {
       process.kill(pid, 0);
       return false;
-    } catch {
-      // pid 已退出，继续用心跳 / 更新时间阈值判定
+    } catch (error) {
+      // EPERM 表示进程存在但无权探测（例如其他用户 / 受保护进程），仍应视为存活；
+      // 只有 ESRCH 等“查无此进程”才继续用心跳 / 更新时间阈值判定。
+      if ((error as { code?: string }).code === "EPERM") {
+        return false;
+      }
     }
   }
   const now = Date.now();
@@ -82,14 +88,20 @@ export class DiscoveryService {
   private async reconcileHistoricalStale(): Promise<void> {
     const existing = await liveSessionStore.list();
     for (const session of existing) {
-      if (!computeStale(session)) continue;
-      if (!session.isStale) await liveSessionStore.markStale(session.id, true);
+      if (!computeStale(session)) {
+        continue;
+      }
+      if (!session.isStale) {
+        await liveSessionStore.markStale(session.id, true);
+      }
     }
   }
 
   /** 启动：先只读探测，再立即发现，最后起每源定时器 */
   async start(): Promise<void> {
-    if (this.started) return;
+    if (this.started) {
+      return;
+    }
     this.started = true;
     await loadConfigs();
     await this.reconcileHistoricalStale();
@@ -108,7 +120,7 @@ export class DiscoveryService {
               ? OPENCODE_POLL_MS
               : WB_FILE_POLL_MS;
       const timer = setInterval(() => {
-        void this.tick(adapter.id).catch((error: unknown) => {
+        this.tick(adapter.id).catch((error: unknown) => {
           console.warn("[discovery] tick failed:", redact(String(error)));
         });
       }, interval);
@@ -121,9 +133,13 @@ export class DiscoveryService {
   }
 
   stop(): void {
-    for (const timer of this.timers.values()) clearInterval(timer);
+    for (const timer of this.timers.values()) {
+      clearInterval(timer);
+    }
     this.timers.clear();
-    for (const unsubscribe of this.unsubscribers.values()) unsubscribe();
+    for (const unsubscribe of this.unsubscribers.values()) {
+      unsubscribe();
+    }
     this.unsubscribers.clear();
     this.sessionIdByDedupeKey.clear();
     this.failureCounts.clear();
@@ -135,7 +151,9 @@ export class DiscoveryService {
   /** 单个源的一次发现 tick */
   async tick(source: string): Promise<void> {
     const adapter = getAdapter(source);
-    if (!adapter) return;
+    if (!adapter) {
+      return;
+    }
     try {
       const discovered = await adapter.discover();
       this.failureCounts.set(source, 0);
@@ -154,7 +172,10 @@ export class DiscoveryService {
         // D-A：发现阶段给每条会话打宿主交互会话标记
         const hostInteractive = isolationGuard.isHostInteractive(item);
         const stale = computeStale(item);
-        const notes = [item.capabilityNotes, health?.controlChannel.degradeReason]
+        const notes = [
+          item.capabilityNotes,
+          health?.controlChannel.degradeReason,
+        ]
           .filter((value): value is string => Boolean(value))
           .join(" | ");
         const enriched: DiscoveredSession = {
@@ -170,13 +191,19 @@ export class DiscoveryService {
         // isStale / isHostInteractive 变化后重新读取，保证 patch 是最新的
         const refreshed = (await liveSessionStore.get(stored.id)) ?? stored;
         this.sessionIdByDedupeKey.set(dedupeKey, stored.id);
-        if (hostInteractive) isolationGuard.markHostDetected();
+        if (hostInteractive) {
+          isolationGuard.markHostDetected();
+        }
         broadcastSessionPatch(refreshed);
 
         // 每个会话只订阅一次；stop-watching 后不再重新订阅
-        if (!this.unsubscribers.has(dedupeKey) && !this.stoppedKeys.has(dedupeKey)) {
+        if (
+          !(
+            this.unsubscribers.has(dedupeKey) || this.stoppedKeys.has(dedupeKey)
+          )
+        ) {
           const unsubscribe = adapter.subscribe(item, (event: RawEvent) => {
-            void this.onRawEvent(source, dedupeKey, stored.id, event).catch(
+            this.onRawEvent(source, dedupeKey, stored.id, event).catch(
               (error: unknown) => {
                 console.warn(
                   "[discovery] onRawEvent failed:",
@@ -272,7 +299,9 @@ export class DiscoveryService {
   /** sahai 侧解除订阅；UI 明示「非中止」，不影响外部进程 */
   stopWatching(sessionId: string): { stopped: boolean; note: string } {
     for (const [key, id] of this.sessionIdByDedupeKey.entries()) {
-      if (id !== sessionId) continue;
+      if (id !== sessionId) {
+        continue;
+      }
       this.stoppedKeys.add(key);
       const unsubscribe = this.unsubscribers.get(key);
       unsubscribe?.();

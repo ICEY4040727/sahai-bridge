@@ -11,10 +11,10 @@ import {
   externalSessions,
   settings,
 } from "../../db/schema";
-import externalSessionsApp from "../external-sessions";
-import { liveSessionStore } from "../../live-sessions/store";
 import type { DiscoveredSession } from "../../live-sessions/adapters/types";
 import { HOST_SESSION_MATCH } from "../../live-sessions/config";
+import { liveSessionStore } from "../../live-sessions/store";
+import externalSessionsApp from "../external-sessions";
 
 const SOURCE = "test-route";
 const createdIds: string[] = [];

@@ -9,28 +9,18 @@
  *
  * 这是 V 级本地只读通道，优先级高于需凭证的 /api/v1/runs/{runId}/stream。
  */
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  readSync,
-  statSync,
-} from "node:fs";
+import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { basename, extname, join, resolve, sep } from "node:path";
 import {
   buildEventDedupeKey,
   type ExternalSessionEvent,
 } from "../../../shared/index.js";
-import {
-  RING_BUFFER_N,
-  WB_PROJECTS_DIR,
-  WB_TASKS_DIR,
-} from "./config";
 import type {
   DiscoveredSession,
   RawTranscriptRecord,
   TailResult,
 } from "./adapters/types.js";
+import { RING_BUFFER_N, WB_PROJECTS_DIR, WB_TASKS_DIR } from "./config";
 
 /** 逐行 jsonl type → ExternalSessionEvent.kind（U11 实测 keys_by_type） */
 const RECORD_TYPE_TO_KIND: Record<string, string> = {
@@ -66,7 +56,9 @@ function toIso(value: unknown): string | null {
 }
 
 function asString(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
+  if (value === null || value === undefined) {
+    return null;
+  }
   return String(value);
 }
 
@@ -116,7 +108,9 @@ export function readJsonlMetaWindow(filePath: string): JsonlMetaWindow {
     const text = Buffer.concat(chunks).toString("utf8");
     for (const line of text.split("\n")) {
       const trimmed = line.trim();
-      if (!trimmed) continue;
+      if (!trimmed) {
+        continue;
+      }
       let parsed: Record<string, unknown>;
       try {
         parsed = JSON.parse(trimmed) as Record<string, unknown>;
@@ -124,19 +118,30 @@ export function readJsonlMetaWindow(filePath: string): JsonlMetaWindow {
         continue; // 半行 / 坏行静默跳过
       }
       const ts = toIso(parsed.timestamp);
-      if (ts && (!result.lastTs || ts > result.lastTs)) result.lastTs = ts;
-      if (!result.sessionId) result.sessionId = asString(parsed.sessionId);
+      if (ts && (!result.lastTs || ts > result.lastTs)) {
+        result.lastTs = ts;
+      }
+      if (!result.sessionId) {
+        result.sessionId = asString(parsed.sessionId);
+      }
       if (!result.cwd) {
         result.cwd =
-          asString(parsed.cwd) ?? asString((parsed.context as Record<string, unknown> | undefined)?.cwd);
+          asString(parsed.cwd) ??
+          asString(
+            (parsed.context as Record<string, unknown> | undefined)?.cwd,
+          );
       }
       if (!result.title) {
         result.title =
           asString(parsed.title) ??
           asString(parsed.slug) ??
-          asString((parsed.summary as Record<string, unknown> | undefined)?.title);
+          asString(
+            (parsed.summary as Record<string, unknown> | undefined)?.title,
+          );
       }
-      if (!result.gitBranch) result.gitBranch = asString(parsed.gitBranch);
+      if (!result.gitBranch) {
+        result.gitBranch = asString(parsed.gitBranch);
+      }
     }
   } catch {
     // 单文件损坏不影响其它会话发现
@@ -155,13 +160,18 @@ export function isPidSessionJson(fileName: string): boolean {
 export function isPathWithin(filePath: string, allowedRoot: string): boolean {
   const resolvedFile = resolve(filePath);
   const resolvedRoot = resolve(allowedRoot);
-  if (resolvedFile === resolvedRoot) return true;
+  if (resolvedFile === resolvedRoot) {
+    return true;
+  }
   const relative = resolvedFile.slice(resolvedRoot.length);
   return relative.startsWith(sep) && !relative.includes(`..${sep}`);
 }
 
 /** 仅允许普通 .jsonl 文件；显式拒绝 *.key / auth.json / 其它后缀 */
-export function isAllowedJsonlFile(filePath: string, allowedRoot: string): boolean {
+export function isAllowedJsonlFile(
+  filePath: string,
+  allowedRoot: string,
+): boolean {
   return (
     extname(filePath).toLowerCase() === ".jsonl" &&
     isPathWithin(filePath, allowedRoot)
@@ -204,7 +214,9 @@ export class JsonlTailService {
   /** 追加一个允许的只读正文根目录（如 CLAUDE_HOME/projects） */
   allowRoot(root: string): void {
     const normalized = resolve(root);
-    if (!this.allowedRoots.includes(normalized)) this.allowedRoots.push(normalized);
+    if (!this.allowedRoots.includes(normalized)) {
+      this.allowedRoots.push(normalized);
+    }
   }
 
   /** 绝对路径直接定位 .jsonl；必须命中 allowedRoots 白名单 */
@@ -260,7 +272,11 @@ export class JsonlTailService {
 
   /** 正文路径解析；绝不返回 tasks/<id>/1.json */
   resolveJsonlPath(cwd: string, conversationId: string): string {
-    return join(this.projectsDir, this.resolveSlug(cwd), `${conversationId}.jsonl`);
+    return join(
+      this.projectsDir,
+      this.resolveSlug(cwd),
+      `${conversationId}.jsonl`,
+    );
   }
 
   /**
@@ -295,7 +311,12 @@ export class JsonlTailService {
     this.halfLines.set(sessionKey, Buffer.alloc(0));
   }
 
-  dedupe(sessionKey: string, id: string, parentId: string | null, source = "workbuddy"): string {
+  dedupe(
+    sessionKey: string,
+    id: string,
+    parentId: string | null,
+    source = "workbuddy",
+  ): string {
     return buildEventDedupeKey(source, sessionKey, id, parentId);
   }
 
@@ -310,7 +331,8 @@ export class JsonlTailService {
     limit: number,
   ): { records: RawTranscriptRecord[]; truncated: boolean } {
     const buffer = this.ringBuffers.get(sessionKey) ?? [];
-    const safeLimit = limit > 0 ? Math.min(limit, buffer.length) : buffer.length;
+    const safeLimit =
+      limit > 0 ? Math.min(limit, buffer.length) : buffer.length;
     const records = buffer.slice(buffer.length - safeLimit);
     return {
       records,
@@ -367,7 +389,7 @@ export class JsonlTailService {
     const sessionKey = session.externalSessionId;
     const conversationId = this.conversationIdFromSession(session);
     const cwd = session.cwd ?? asString(session.raw?.workDir) ?? "";
-    if (!conversationId || !cwd) {
+    if (!(conversationId && cwd)) {
       return {
         records: [],
         status: "not_ready",
@@ -380,8 +402,9 @@ export class JsonlTailService {
         ? this.resolveAbsoluteJsonlPath(rawPath)
         : this.resolveJsonlPath(cwd, conversationId);
     if (
-      !path ||
-      !this.allowedRoots.some((root) => isAllowedJsonlFile(path, root))
+      !(
+        path && this.allowedRoots.some((root) => isAllowedJsonlFile(path, root))
+      )
     ) {
       return {
         records: [],
@@ -447,7 +470,9 @@ export class JsonlTailService {
       let lineIndex = 0;
       for (const line of text.split("\n")) {
         const trimmed = line.trim();
-        if (!trimmed) continue;
+        if (!trimmed) {
+          continue;
+        }
         lineIndex += 1;
         let parsed: Record<string, unknown>;
         try {
@@ -459,8 +484,7 @@ export class JsonlTailService {
         const type = asString(parsed.type) ?? "unknown";
         const id = asString(parsed.id) ?? `${type}-${lineIndex}-${size}`;
         const parentId = asString(parsed.parentId);
-        const recordSessionId =
-          asString(parsed.sessionId) ?? conversationId;
+        const recordSessionId = asString(parsed.sessionId) ?? conversationId;
         const dedupeKey = buildEventDedupeKey(
           session.source,
           recordSessionId,
@@ -472,7 +496,9 @@ export class JsonlTailService {
           seen = new Set<string>();
           this.dedupeSets.set(sessionKey, seen);
         }
-        if (seen.has(dedupeKey)) continue;
+        if (seen.has(dedupeKey)) {
+          continue;
+        }
         seen.add(dedupeKey);
 
         const record: RawTranscriptRecord = {
@@ -483,9 +509,7 @@ export class JsonlTailService {
           kind: this.mapRecordTypeToKind(type),
           role: asString(parsed.role),
           // D-C 默认 false：正文不落库、不进 SSE 明文
-          content: this.storeTranscript
-            ? asString(parsed.content)
-            : null,
+          content: this.storeTranscript ? asString(parsed.content) : null,
           cwd: asString(parsed.cwd) ?? session.cwd,
           sourceTs: toIso(parsed.timestamp),
         };
@@ -527,7 +551,9 @@ export class JsonlTailService {
   }
 
   private pushToWindow(sessionKey: string, record: RawTranscriptRecord): void {
-    if (!WINDOW_KINDS.has(record.kind)) return;
+    if (!WINDOW_KINDS.has(record.kind)) {
+      return;
+    }
     let buffer = this.ringBuffers.get(sessionKey);
     if (!buffer) {
       buffer = [];

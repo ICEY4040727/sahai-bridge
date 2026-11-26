@@ -65,7 +65,7 @@ beforeAll(() => {
         return Response.json([{ id: "ses_1" }]);
       }
       if (url.pathname === "/session/status") {
-        return Response.json({ "ses_1": { type: "idle" } });
+        return Response.json({ ses_1: { type: "idle" } });
       }
       if (url.pathname === "/session/s1/message") {
         return Response.json({ messages: [] });

@@ -24,7 +24,8 @@ const KILO_PROBE_LABEL: Record<Diagnostics["kiloAuthProbe"], string> = {
 
 const PATH_LABEL: Record<string, string> = {
   env: "① 进程 env（KILO_SERVER_PASSWORD / CODEBUDDY_GATEWAY_PASSWORD）",
-  "sahai-settings": "② sahai settings 表（PUT /v1/external-sessions/config 手工写入）",
+  "sahai-settings":
+    "② sahai settings 表（PUT /v1/external-sessions/config 手工写入）",
   "local-settings-json": "③ 只读本机 settings.json（当前实测无 gateway 键）",
 };
 
@@ -38,7 +39,9 @@ export function DiagnosticsPanel({
       <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-5 shadow-xl">
         <div className="flex items-center gap-2">
           <ShieldAlert className="h-4 w-4 text-amber-600" />
-          <h2 className="text-sm font-semibold">诊断面板（D-A 隔离 / D-B Kilo 启用）</h2>
+          <h2 className="text-sm font-semibold">
+            诊断面板（D-A 隔离 / D-B Kilo 启用）
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -49,11 +52,7 @@ export function DiagnosticsPanel({
           </button>
         </div>
 
-        {!diagnostics ? (
-          <div className="mt-4 text-xs text-gray-500">
-            暂无诊断数据，点击「刷新」从 GET /v1/external-sessions/diagnostics 拉取。
-          </div>
-        ) : (
+        {diagnostics ? (
           <div className="mt-4 space-y-3 text-xs">
             <section className="rounded-md border border-gray-200 p-3">
               <div className="font-semibold">门禁状态（写执行）</div>
@@ -81,7 +80,8 @@ export function DiagnosticsPanel({
               <div className="font-semibold">D-A 隔离验证</div>
               <div className="mt-1 flex flex-wrap gap-2">
                 <span className="rounded bg-gray-100 px-1.5 py-0.5">
-                  宿主会话已识别: {diagnostics.isolation.hostSessionDetected ? "是" : "否"}
+                  宿主会话已识别:{" "}
+                  {diagnostics.isolation.hostSessionDetected ? "是" : "否"}
                 </span>
                 <span
                   className={`rounded px-1.5 py-0.5 ${
@@ -90,19 +90,24 @@ export function DiagnosticsPanel({
                       : "bg-amber-100 text-amber-800"
                   }`}
                 >
-                  {diagnostics.isolation.isolationVerified ? "已隔离验证" : "未验证"}
+                  {diagnostics.isolation.isolationVerified
+                    ? "已隔离验证"
+                    : "未验证"}
                 </span>
               </div>
               <p className="mt-2 text-gray-600">{diagnostics.isolation.note}</p>
               <p className="mt-1 text-gray-600">
                 宿主交互会话（匹配宿主 pid 或 kind:interactive 等强特征）默认禁
-                send/abort 实弹，错误码 LIVE_FIRE_BLOCKED；首次实弹只能在用户另开的
-                一次性隔离会话上、UI 显式选中后执行。「停止监视」是独立动作，不影响外部进程。
+                send/abort 实弹，错误码
+                LIVE_FIRE_BLOCKED；首次实弹只能在用户另开的 一次性隔离会话上、UI
+                显式选中后执行。「停止监视」是独立动作，不影响外部进程。
               </p>
             </section>
 
             <section className="rounded-md border border-gray-200 p-3">
-              <div className="font-semibold">D-B Kilo 受保护 HTTP（401→200）</div>
+              <div className="font-semibold">
+                D-B Kilo 受保护 HTTP（401→200）
+              </div>
               <div className="mt-1">
                 <span
                   className={`rounded px-1.5 py-0.5 ${
@@ -111,21 +116,27 @@ export function DiagnosticsPanel({
                       : "bg-amber-100 text-amber-800"
                   }`}
                 >
-                  {diagnostics.kiloAuthProbe} · {KILO_PROBE_LABEL[diagnostics.kiloAuthProbe]}
+                  {diagnostics.kiloAuthProbe} ·{" "}
+                  {KILO_PROBE_LABEL[diagnostics.kiloAuthProbe]}
                 </span>
               </div>
               <p className="mt-2 text-gray-600">
-                端点（GET /session、/session/status、/session/{"{id}"}/message、POST
-                /session/{"{id}"}/message、/prompt_async、/abort、GET /event、/global/health）
-                均由 shipped SDK 资产实地定位，属 <strong>static 契约、未实弹</strong>；
-                前缀 /session/* 与 /api/session/* 二义性以 401→200 实跑为准，不写死。
+                端点（GET /session、/session/status、/session/{"{id}"}
+                /message、POST /session/{"{id}"}
+                /message、/prompt_async、/abort、GET /event、/global/health）
+                均由 shipped SDK 资产实地定位，属{" "}
+                <strong>static 契约、未实弹</strong>； 前缀 /session/* 与
+                /api/session/* 二义性以 401→200 实跑为准，不写死。
                 拿到密码并实跑 401→200 之前，Kilo send / abort 一律 unknown 置灰
-                「需凭证且尚未验证」。session delete 只删记录不停进程，不得顶替 abort。
+                「需凭证且尚未验证」。session delete 只删记录不停进程，不得顶替
+                abort。
               </p>
             </section>
 
             <section className="rounded-md border border-gray-200 p-3">
-              <div className="font-semibold">凭证三条回退路径（绝不回显值）</div>
+              <div className="font-semibold">
+                凭证三条回退路径（绝不回显值）
+              </div>
               <ul className="mt-2 space-y-1">
                 {diagnostics.credentialPaths.map((entry) => (
                   <li key={entry.path} className="rounded bg-gray-50 px-2 py-1">
@@ -144,14 +155,17 @@ export function DiagnosticsPanel({
                       </span>
                     </div>
                     {!entry.available && entry.failureMode && (
-                      <div className="mt-1 text-gray-600">{entry.failureMode}</div>
+                      <div className="mt-1 text-gray-600">
+                        {entry.failureMode}
+                      </div>
                     )}
                   </li>
                 ))}
               </ul>
               <p className="mt-2 text-gray-600">
-                sahai 独立启动不继承探针 shell 的环境变量；若 401，UI 显示「需凭证」
-                并引导 PUT /config，绝不静默空列表。凭证不回显、不写日志、不进 SSE。
+                sahai 独立启动不继承探针 shell 的环境变量；若 401，UI
+                显示「需凭证」 并引导 PUT
+                /config，绝不静默空列表。凭证不回显、不写日志、不进 SSE。
               </p>
               {diagnostics.sahaiBootAuthenticate && (
                 <div className="mt-2 rounded bg-amber-50 px-2 py-1 text-amber-900">
@@ -164,6 +178,11 @@ export function DiagnosticsPanel({
                 </div>
               )}
             </section>
+          </div>
+        ) : (
+          <div className="mt-4 text-xs text-gray-500">
+            暂无诊断数据，点击「刷新」从 GET /v1/external-sessions/diagnostics
+            拉取。
           </div>
         )}
 

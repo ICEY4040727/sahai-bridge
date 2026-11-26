@@ -18,8 +18,10 @@ import type {
   TranscriptMode,
 } from "../../../../shared/index.js";
 
-export type { AdapterHealthModel as AdapterHealth };
-export type { CapabilityModel as Capability };
+export type {
+  AdapterHealthModel as AdapterHealth,
+  CapabilityModel as Capability,
+};
 
 /** 发现阶段产出的会话快照（尚未落库、未分配 sahai 内部 id） */
 export interface DiscoveredSession {

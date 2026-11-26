@@ -7,22 +7,22 @@ import {
   ActionResponse,
   ConfigSnapshot,
   ConfigUpdateResponse,
+  type CreateActionInput,
   Diagnostics,
   HealthSnapshot,
   type LiveSessionEvent,
   ProbeResponse,
+  parseLiveSessionEvent,
   SessionDetailResponse,
   SessionsSnapshot,
   StopWatchingResponse,
   TranscriptResponse,
-  type CreateActionInput,
   type UpdateConfigInput,
-  parseLiveSessionEvent,
 } from "shared";
 import { API_BASE_URL, apiPost, apiPut, fetcher } from "./client";
 
-export { parseLiveSessionEvent };
 export type { LiveSessionEvent };
+export { parseLiveSessionEvent };
 
 const BASE = "/external-sessions";
 
@@ -39,8 +39,12 @@ export async function getLiveSessions(
   if (query.includeStale !== undefined) {
     params.set("includeStale", String(query.includeStale));
   }
-  if (query.limit !== undefined) params.set("limit", String(query.limit));
-  if (query.source) params.set("source", query.source);
+  if (query.limit !== undefined) {
+    params.set("limit", String(query.limit));
+  }
+  if (query.source) {
+    params.set("source", query.source);
+  }
   const suffix = params.toString();
   return SessionsSnapshot.parse(
     await fetcher(suffix ? `${BASE}?${suffix}` : BASE),

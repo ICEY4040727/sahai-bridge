@@ -64,7 +64,7 @@ async function createTask(
     worktreePath,
     createdAt: now,
     updatedAt: now,
-    startedAt: status !== "TODO" ? now : null,
+    startedAt: status === "TODO" ? null : now,
     completedAt: status === "Done" ? now : null,
   });
 }

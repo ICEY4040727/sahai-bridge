@@ -13,8 +13,9 @@ import type {
   Diagnostics,
 } from "../../../shared/index.js";
 import { getAdapter, listAdapters } from "./adapters/index";
-import type { DiscoveredSession, ProbeResult } from "./adapters/types.js";
 import { kiloAdapter } from "./adapters/kilo";
+import type { DiscoveredSession, ProbeResult } from "./adapters/types.js";
+import { broadcastHealth } from "./events";
 import { isolationGuard } from "./isolation";
 import { adoptRunningKiloServes } from "./kilo-discovery";
 import {
@@ -26,7 +27,6 @@ import {
   loadConfigs,
   redact,
 } from "./secrets";
-import { broadcastHealth } from "./events";
 import { liveSessionStore } from "./store";
 
 function stubSession(source: string): DiscoveredSession {
@@ -59,7 +59,9 @@ function mergedCredentialPaths(): Diagnostics["credentialPaths"] {
         source,
         status: credentialPaths(source).find((item) => item.path === path),
       }));
-      const available = entries.some((entry) => entry.status?.available === true);
+      const available = entries.some(
+        (entry) => entry.status?.available === true,
+      );
       return {
         path,
         available,
@@ -88,7 +90,10 @@ export class ProbeService {
     this.lastSyncedAt = at ?? new Date().toISOString();
   }
 
-  getHealthSnapshot(): { sources: AdapterHealth[]; lastSyncedAt: string | null } {
+  getHealthSnapshot(): {
+    sources: AdapterHealth[];
+    lastSyncedAt: string | null;
+  } {
     return {
       sources: Array.from(this.healthBySource.values()),
       lastSyncedAt: this.lastSyncedAt,
@@ -198,13 +203,17 @@ export class ProbeService {
   /** 单源重探测（POST /probe 用） */
   async reprobe(source: string): Promise<AdapterHealth | null> {
     const adapter = getAdapter(source);
-    if (!adapter) return null;
+    if (!adapter) {
+      return null;
+    }
     await loadConfigs();
     const config = getCachedConfig(source);
     const probeResult = await adapter.health();
     const authResult = await adapter.authenticate(config);
     const controlAuthState =
-      authResult.state !== "unknown" ? authResult.state : probeResult.controlAuthState;
+      authResult.state === "unknown"
+        ? probeResult.controlAuthState
+        : authResult.state;
     const status = getConfigStatus(source);
     const health: AdapterHealth = {
       source,
@@ -232,7 +241,9 @@ export class ProbeService {
   /** 隔离会话首次实弹成功后：写执行状态升级 + 能力位升级为 verified */
   markCapabilityVerified(source: string, action: string): void {
     const adapter = getAdapter(source);
-    if (!adapter) return;
+    if (!adapter) {
+      return;
+    }
     const current =
       this.capabilityOverrides.get(source) ??
       adapter.getCapabilities(stubSession(source));
@@ -252,7 +263,9 @@ export class ProbeService {
 
   getCapabilities(source: string): Capability[] {
     const adapter = getAdapter(source);
-    if (!adapter) return [];
+    if (!adapter) {
+      return [];
+    }
     return (
       this.capabilityOverrides.get(source) ??
       adapter.getCapabilities(stubSession(source))

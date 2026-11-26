@@ -53,15 +53,17 @@ describe("POST /v1/settings/validate-path", () => {
     const injection = await post(settingsApp, "/validate-path", {
       path: "; calc",
     });
-    expect(
-      ValidatePathResponseSchema.parse(await injection.json()).valid,
-    ).toBe(false);
+    expect(ValidatePathResponseSchema.parse(await injection.json()).valid).toBe(
+      false,
+    );
   });
 
   test("绝对路径必须存在且是可执行文件", async () => {
     const filePath = join(fixtureRoot, "candidate.txt");
     writeFileSync(filePath, "x");
-    const response = await post(settingsApp, "/validate-path", { path: filePath });
+    const response = await post(settingsApp, "/validate-path", {
+      path: filePath,
+    });
     const body = ValidatePathResponseSchema.parse(await response.json());
     expect(body.valid).toBe(false);
     expect(body.executable).toBe(false);
@@ -76,7 +78,9 @@ describe("POST /v1/settings/validate-path", () => {
     const validResponse = await post(settingsApp, "/validate-path", {
       path: executablePath,
     });
-    const validBody = ValidatePathResponseSchema.parse(await validResponse.json());
+    const validBody = ValidatePathResponseSchema.parse(
+      await validResponse.json(),
+    );
     expect(validBody.valid).toBe(true);
     expect(validBody.executable).toBe(true);
     expect(validBody.resolvedPath).toBe(executablePath);
@@ -85,7 +89,9 @@ describe("POST /v1/settings/validate-path", () => {
   test("shell 元字符路径全部安全拒绝", async () => {
     for (const path of ["; calc", "& whoami", "git & calc"]) {
       const response = await post(settingsApp, "/validate-path", { path });
-      expect(ValidatePathResponseSchema.parse(await response.json()).valid).toBe(false);
+      expect(
+        ValidatePathResponseSchema.parse(await response.json()).valid,
+      ).toBe(false);
     }
   });
 });

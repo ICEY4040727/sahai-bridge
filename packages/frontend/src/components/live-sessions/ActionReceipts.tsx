@@ -20,7 +20,8 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const ERROR_REASON: Record<string, string> = {
-  LIVE_FIRE_BLOCKED: "当前交互会话，隔离验证前不实弹（动作分发前已拒绝，未发出任何出站请求）",
+  LIVE_FIRE_BLOCKED:
+    "当前交互会话，隔离验证前不实弹（动作分发前已拒绝，未发出任何出站请求）",
   TIMEOUT: "10 秒内未观测到源侧确认，已超时",
   AUTH_REQUIRED: "需要凭证：请在设置中手工配置（PUT /config）",
   UNSUPPORTED: "该动作不受支持或需二次确认",
@@ -47,7 +48,8 @@ export function ActionReceipts({
       </div>
       {messages.length === 0 ? (
         <div className="text-xs text-gray-500">
-          暂无动作回执。所有动作都会落一条可追溯记录（pending / delivered / failed / unsupported）。
+          暂无动作回执。所有动作都会落一条可追溯记录（pending / delivered /
+          failed / unsupported）。
         </div>
       ) : (
         messages.map((message) => {
@@ -88,10 +90,12 @@ export function ActionReceipts({
                 {blocked && <AlertTriangle className="mt-0.5 h-3.5 w-3.5" />}
                 <span>
                   {message.errorCode
-                    ? ERROR_REASON[message.errorCode] ?? message.fallbackNote ?? message.errorCode
+                    ? (ERROR_REASON[message.errorCode] ??
+                      message.fallbackNote ??
+                      message.errorCode)
                     : message.confirmationKind
                       ? `可观测确认：${message.confirmationKind}`
-                      : message.fallbackNote ?? "—"}
+                      : (message.fallbackNote ?? "—")}
                 </span>
               </div>
               {message.fallbackNote && !message.errorCode && (
@@ -99,7 +103,8 @@ export function ActionReceipts({
               )}
               {message.deliveredAt && (
                 <div className="mt-1 text-[11px]">
-                  送达时间：{new Date(message.deliveredAt).toLocaleString("zh-CN")}
+                  送达时间：
+                  {new Date(message.deliveredAt).toLocaleString("zh-CN")}
                 </div>
               )}
               {onRetry && (message.status === "failed" || blocked) && (

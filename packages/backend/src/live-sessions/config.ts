@@ -42,10 +42,12 @@ export const SSE_HEARTBEAT_MS = 15000;
 export const KILO_BIN = process.env.KILO_BIN ?? "kilo";
 /** 只作参考常量：新 server 是否共享该库属 U，不臆断；运行逻辑不消费此路径 */
 export const KILO_DB_PATH =
-  process.env.KILO_DB_PATH ?? join(homedir(), ".local", "share", "kilo", "kilo.db");
+  process.env.KILO_DB_PATH ??
+  join(homedir(), ".local", "share", "kilo", "kilo.db");
 
 /** Live Sessions v2：Claude Code 本地会话根目录（只读，严禁扫描 *.key） */
-export const CLAUDE_HOME = process.env.CLAUDE_HOME ?? resolve(homedir(), ".claude");
+export const CLAUDE_HOME =
+  process.env.CLAUDE_HOME ?? resolve(homedir(), ".claude");
 export const CLAUDE_SESSIONS_DIR = join(CLAUDE_HOME, "sessions");
 export const CLAUDE_PROJECTS_DIR = join(CLAUDE_HOME, "projects");
 export const CLAUDE_POLL_MS = 5000;
@@ -67,11 +69,13 @@ export const OPENCODE_POLL_MS = 5000;
  * 隐藏历史 mock 行只发生在查询层，绝不 DELETE 数据库行。
  */
 export function isMockSourceEnabled(): boolean {
-  if (process.env.SAHAI_ENABLE_MOCK_SOURCE === "1") return true;
-  if (process.env.SAHAI_ENABLE_MOCK_SOURCE === "0") return false;
-  return (
-    process.env.NODE_ENV === "test" || process.env.BUN_TEST === "true"
-  );
+  if (process.env.SAHAI_ENABLE_MOCK_SOURCE === "1") {
+    return true;
+  }
+  if (process.env.SAHAI_ENABLE_MOCK_SOURCE === "0") {
+    return false;
+  }
+  return process.env.NODE_ENV === "test" || process.env.BUN_TEST === "true";
 }
 
 /** 无存活 pid 的历史会话陈旧阈值（默认 24h），仅标记 isStale、不删行 */
@@ -142,8 +146,7 @@ export const WB_HTTP_ENDPOINTS = {
   reply: (sessionId: string): string =>
     `/api/v1/sessions/${encodeURIComponent(sessionId)}/reply`,
   runs: "/api/v1/runs",
-  run: (runId: string): string =>
-    `/api/v1/runs/${encodeURIComponent(runId)}`,
+  run: (runId: string): string => `/api/v1/runs/${encodeURIComponent(runId)}`,
   /** D2：中止作用于 run，未证明等同终止用户交互会话 */
   cancelRun: (runId: string): string =>
     `/api/v1/runs/${encodeURIComponent(runId)}/cancel`,

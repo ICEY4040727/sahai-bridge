@@ -34,7 +34,6 @@ import {
   healthAtom,
   receiptsAtom,
   sessionsAtom,
-  settingsOpenAtom,
   snapshotCountsAtom,
   statusEventsAtom,
   syncAtom,
@@ -78,7 +77,12 @@ export function useLiveSessions() {
   const sourceParam = filters.source === "all" ? undefined : filters.source;
   const limit = filters.includeStale ? undefined : 100;
   const swrKey = `/external-sessions?includeStale=${filters.includeStale}${limit ? `&limit=${limit}` : ""}${sourceParam ? `&source=${encodeURIComponent(sourceParam)}` : ""}`;
-  const { data, error: loadError, isLoading, mutate } = useSWR(
+  const {
+    data,
+    error: loadError,
+    isLoading,
+    mutate,
+  } = useSWR(
     swrKey,
     () =>
       getLiveSessions({
@@ -92,14 +96,16 @@ export function useLiveSessions() {
       // 「初始快照加载失败」。把上限压到 8s，配合下方 SSE 重连的主动刷新。
       onErrorRetry: (_error, _key, _config, revalidate, opts) => {
         const delay = Math.min(1000 * 2 ** Math.min(opts.retryCount, 3), 8000);
-        setTimeout(() => void revalidate(opts), delay);
+        setTimeout(() => revalidate(opts), delay);
       },
     },
   );
 
   // 初始快照：与已有 SSE patch 就地合并（不丢弃较新的增量）
   useEffect(() => {
-    if (!data) return;
+    if (!data) {
+      return;
+    }
     setSnapshotCounts({
       totalCount: data.totalCount ?? null,
       staleCount: data.staleCount ?? null,
@@ -122,7 +128,9 @@ export function useLiveSessions() {
   const handleSessionPatch = useCallback(
     (raw: string) => {
       const event = parseLiveSessionEvent(raw);
-      if (!event || event.type !== "session-patch") return;
+      if (!event || event.type !== "session-patch") {
+        return;
+      }
       const session = event.session;
       setSessions((prev) => {
         const next = new Map(prev);
@@ -136,7 +144,9 @@ export function useLiveSessions() {
   const handleActionResult = useCallback(
     (raw: string) => {
       const event = parseLiveSessionEvent(raw);
-      if (!event || event.type !== "action-result") return;
+      if (!event || event.type !== "action-result") {
+        return;
+      }
       setReceipts((prev) => mergeReceipt(prev, event.message));
     },
     [setReceipts],
@@ -145,9 +155,13 @@ export function useLiveSessions() {
   const handleHealth = useCallback(
     (raw: string) => {
       const event = parseLiveSessionEvent(raw);
-      if (!event || event.type !== "health-update") return;
+      if (!event || event.type !== "health-update") {
+        return;
+      }
       setHealth((prev) => {
-        const others = prev.filter((item) => item.source !== event.health.source);
+        const others = prev.filter(
+          (item) => item.source !== event.health.source,
+        );
         return [...others, event.health];
       });
     },
@@ -158,7 +172,9 @@ export function useLiveSessions() {
   const handleFragment = useCallback(
     (raw: string) => {
       const event = parseLiveSessionEvent(raw);
-      if (!event || event.type !== "event-fragment") return;
+      if (!event || event.type !== "event-fragment") {
+        return;
+      }
       const fragment = event.event;
       const setter = TRANSCRIPT_KINDS.has(fragment.kind)
         ? setTranscripts
@@ -167,7 +183,9 @@ export function useLiveSessions() {
         const next = new Map(prev);
         const list = [...(next.get(fragment.sessionId) ?? [])];
         list.push(fragment);
-        while (list.length > TRANSCRIPT_WINDOW_N) list.shift();
+        while (list.length > TRANSCRIPT_WINDOW_N) {
+          list.shift();
+        }
         next.set(fragment.sessionId, list);
         return next;
       });
@@ -178,7 +196,9 @@ export function useLiveSessions() {
   const handleSync = useCallback(
     (raw: string) => {
       const event = parseLiveSessionEvent(raw);
-      if (!event || event.type !== "sync-status") return;
+      if (!event || event.type !== "sync-status") {
+        return;
+      }
       setSync({
         connected: event.connected,
         lastSyncedAt: event.lastSyncedAt ?? null,
@@ -205,16 +225,17 @@ export function useLiveSessions() {
     ],
   );
 
-  const { connected, error: sseError, reconnect } = useEventSource(
-    { url: getLiveSessionsStreamUrl() },
-    eventHandlers,
-  );
+  const {
+    connected,
+    error: sseError,
+    reconnect,
+  } = useEventSource({ url: getLiveSessionsStreamUrl() }, eventHandlers);
 
   useEffect(() => {
     setSync((prev) => ({
       connected,
       lastSyncedAt: prev.lastSyncedAt,
-      error: connected ? null : sseError ?? prev.error,
+      error: connected ? null : (sseError ?? prev.error),
     }));
   }, [connected, sseError, setSync]);
 
@@ -246,11 +267,13 @@ export function useLiveSessions() {
   useEffect(() => {
     const recovered = connected && wasConnected.current === false;
     wasConnected.current = connected;
-    if (!recovered) return;
-    void mutate().catch(() => undefined);
-    void refreshConfig().catch(() => undefined);
-    void refreshDiagnostics().catch(() => undefined);
-    void refreshHealth().catch(() => undefined);
+    if (!recovered) {
+      return;
+    }
+    mutate().catch(() => undefined);
+    refreshConfig().catch(() => undefined);
+    refreshDiagnostics().catch(() => undefined);
+    refreshHealth().catch(() => undefined);
   }, [connected, mutate, refreshConfig, refreshDiagnostics, refreshHealth]);
 
   const runProbe = useCallback(async () => {
@@ -263,7 +286,11 @@ export function useLiveSessions() {
   const saveConfig = useCallback(
     async (input: UpdateConfigInput) => {
       const result = await updateLiveSessionConfig(input);
-      await Promise.all([refreshConfig(), refreshDiagnostics(), refreshHealth()]);
+      await Promise.all([
+        refreshConfig(),
+        refreshDiagnostics(),
+        refreshHealth(),
+      ]);
       return result;
     },
     [refreshConfig, refreshDiagnostics, refreshHealth],
@@ -309,10 +336,7 @@ export function useLiveSessions() {
     [],
   );
 
-  const sessions = useMemo(
-    () => Array.from(sessionMap.values()),
-    [sessionMap],
-  );
+  const sessions = useMemo(() => Array.from(sessionMap.values()), [sessionMap]);
 
   const setFiltersFromUi = useCallback(
     (next: { includeStale: boolean; source: string }) =>

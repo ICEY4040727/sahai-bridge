@@ -11,7 +11,13 @@
  * - 「停止监视」是独立动作，绝不冒充中止。
  */
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
-import { AlertTriangle, Send, ShieldAlert, Square, RotateCcw } from "lucide-react";
+import {
+  AlertTriangle,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  Square,
+} from "lucide-react";
 import { useState } from "react";
 import type {
   Capability,
@@ -49,8 +55,12 @@ function actionLabel(action: string): string {
 }
 
 function ActionIcon({ action }: { action: string }) {
-  if (action === "abort") return <Square className="h-3.5 w-3.5" />;
-  if (action === "resume") return <RotateCcw className="h-3.5 w-3.5" />;
+  if (action === "abort") {
+    return <Square className="h-3.5 w-3.5" />;
+  }
+  if (action === "resume") {
+    return <RotateCcw className="h-3.5 w-3.5" />;
+  }
   return <Send className="h-3.5 w-3.5" />;
 }
 
@@ -67,22 +77,32 @@ export function CapabilityBar({
   const hostBlocked = session.isHostInteractive;
 
   const reasonFor = (capability: Capability): string => {
-    if (hostBlocked) return HOST_BLOCK_NOTE;
+    if (hostBlocked) {
+      return HOST_BLOCK_NOTE;
+    }
     if (capability.state === "unsupported") {
       return capability.reason ?? "该动作不受支持";
     }
     if (capability.state === "unknown") {
-      if (session.source === "kilo") return KILO_UNVERIFIED_NOTE;
+      if (session.source === "kilo") {
+        return KILO_UNVERIFIED_NOTE;
+      }
       return capability.reason ?? UNVERIFIED_NOTE;
     }
     return capability.reason ?? "";
   };
 
   const isEnabled = (capability: Capability): boolean => {
-    if (hostBlocked) return false;
-    if (capability.state === "verified") return true;
+    if (hostBlocked) {
+      return false;
+    }
+    if (capability.state === "verified") {
+      return true;
+    }
     // 隔离会话显式选中后允许「验证性实弹」，用于完成首次端到端验证
-    if (capability.state === "unknown") return isolationConfirmed;
+    if (capability.state === "unknown") {
+      return isolationConfirmed;
+    }
     return false;
   };
 
@@ -90,8 +110,12 @@ export function CapabilityBar({
     capability: Capability,
     extra: Partial<CreateActionInput> = {},
   ): Promise<void> => {
-    if (!isEnabled(capability)) return;
-    if (capability.action === "message" && !text.trim()) return;
+    if (!isEnabled(capability)) {
+      return;
+    }
+    if (capability.action === "message" && !text.trim()) {
+      return;
+    }
     setBusy(true);
     try {
       await dispatchAction(session.id, {
@@ -118,7 +142,8 @@ export function CapabilityBar({
         <div className="flex items-center gap-2 rounded-md bg-amber-50 px-2 py-2 text-xs text-amber-800">
           <ShieldAlert className="h-4 w-4" />
           <span>
-            {HOST_BLOCK_NOTE}：此会话被识别为宿主交互会话，实弹按钮默认禁用且不会发出任何出站请求。
+            {HOST_BLOCK_NOTE}
+            ：此会话被识别为宿主交互会话，实弹按钮默认禁用且不会发出任何出站请求。
           </span>
         </div>
       )}
@@ -133,7 +158,8 @@ export function CapabilityBar({
           aria-label="显式选中隔离会话"
         />
         <span>
-          我已显式选中<strong>一次性隔离会话</strong>，允许在此会话上做首次实弹验证。
+          我已显式选中<strong>一次性隔离会话</strong>
+          ，允许在此会话上做首次实弹验证。
           {hostBlocked && "（宿主交互会话不可勾选）"}
         </span>
       </label>
@@ -178,7 +204,8 @@ export function CapabilityBar({
                         确认中止该隔离会话？
                       </AlertDialogPrimitive.Title>
                       <AlertDialogPrimitive.Description className="mt-2 text-xs text-gray-600">
-                        中止与发送同等实现，将向源侧发出 abort/cancel。首次实弹只在被显式选中的隔离会话上执行；此动作不是「停止监视」。
+                        中止与发送同等实现，将向源侧发出
+                        abort/cancel。首次实弹只在被显式选中的隔离会话上执行；此动作不是「停止监视」。
                       </AlertDialogPrimitive.Description>
                       <div className="mt-4 flex justify-end gap-2">
                         <AlertDialogPrimitive.Cancel asChild>
@@ -194,7 +221,7 @@ export function CapabilityBar({
                             type="button"
                             className="rounded-md bg-red-600 px-3 py-1 text-xs text-white"
                             onClick={() => {
-                              void run(capability, { confirmed: true });
+                              run(capability, { confirmed: true });
                             }}
                           >
                             确认中止
@@ -208,12 +235,14 @@ export function CapabilityBar({
                 <button
                   type="button"
                   disabled={!enabled}
-                  onClick={() => void run(capability)}
+                  onClick={() => run(capability)}
                   className="flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
                 >
                   <ActionIcon action={capability.action} />
                   {actionLabel(capability.action)}
-                  {capability.state === "unknown" && isolationConfirmed && !hostBlocked
+                  {capability.state === "unknown" &&
+                  isolationConfirmed &&
+                  !hostBlocked
                     ? "（隔离验证）"
                     : ""}
                 </button>

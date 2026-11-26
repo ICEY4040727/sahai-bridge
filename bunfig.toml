@@ -1,0 +1,4 @@
+# `bun test` 在仓根运行时自动加载后端测试库隔离 preload。
+# preload 用 ??= 保留外部显式 DB_PATH，不影响手动覆盖。
+[test]
+preload = ["./packages/backend/scripts/test-preload.ts"]

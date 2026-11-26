@@ -8,7 +8,13 @@
  *   只隐藏受保护 HTTP 通道数据；横幅必须明确写出这一点。
  * - SSE 断连 → 「同步中」；能力三态来自运行时探针，不硬编码。
  */
-import { Activity, RefreshCw, Settings2, Stethoscope, WifiOff } from "lucide-react";
+import {
+  Activity,
+  RefreshCw,
+  Settings2,
+  Stethoscope,
+  WifiOff,
+} from "lucide-react";
 import type { AdapterHealth } from "shared";
 
 interface HealthBarProps {
@@ -28,7 +34,9 @@ function stateClass(state: string): string {
   if (state === "auth_required" || state === "401" || state === "degraded") {
     return "bg-amber-100 text-amber-800";
   }
-  if (state === "unreachable") return "bg-red-100 text-red-800";
+  if (state === "unreachable") {
+    return "bg-red-100 text-red-800";
+  }
   return "bg-gray-100 text-gray-700";
 }
 
@@ -36,7 +44,9 @@ function stateClass(state: string): string {
 function degradedSources(health: AdapterHealth[]): AdapterHealth[] {
   return health.filter((item) => {
     const state = item.controlChannel.authState;
-    if (state === "auth_required" || state === "unreachable") return true;
+    if (state === "auth_required" || state === "unreachable") {
+      return true;
+    }
     const reason = item.controlChannel.degradeReason ?? "";
     return reason.includes("AUTH_REQUIRED") || reason.includes("401");
   });
@@ -52,9 +62,7 @@ export function HealthBar({
   onOpenDiagnostics,
 }: HealthBarProps) {
   const degraded = degradedSources(health);
-  const readDegraded = health.filter(
-    (item) => item.readChannel.state !== "ok",
-  );
+  const readDegraded = health.filter((item) => item.readChannel.state !== "ok");
 
   return (
     <div className="space-y-2 rounded-md border border-gray-200 bg-white p-3">
@@ -77,7 +85,9 @@ export function HealthBar({
             disabled={probing}
             className="flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 text-xs disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${probing ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${probing ? "animate-spin" : ""}`}
+            />
             {probing ? "只读重探测中" : "只读重探测"}
           </button>
           <button
@@ -111,7 +121,9 @@ export function HealthBar({
               className="flex flex-wrap items-center gap-1 rounded border border-gray-200 px-2 py-1"
             >
               <span className="font-mono font-semibold">{item.source}</span>
-              <span className={`rounded px-1 ${stateClass(item.readChannel.state)}`}>
+              <span
+                className={`rounded px-1 ${stateClass(item.readChannel.state)}`}
+              >
                 只读: {item.readChannel.state}
               </span>
               <span
@@ -162,8 +174,9 @@ export function HealthBar({
           </div>
           <div className="mt-1">
             仅隐藏该源的<strong>受保护 HTTP 通道</strong>数据；本地正文窗口
-            （`projects/&lt;cwd-slug&gt;/&lt;conversationId&gt;.jsonl` tail）免鉴权，
-            401 / AUTH_REQUIRED 时仍会显示，不连正文一起隐藏。禁止静默空列表。
+            （`projects/&lt;cwd-slug&gt;/&lt;conversationId&gt;.jsonl`
+            tail）免鉴权， 401 / AUTH_REQUIRED
+            时仍会显示，不连正文一起隐藏。禁止静默空列表。
           </div>
         </div>
       ))}
@@ -180,7 +193,8 @@ export function HealthBar({
 
       <div className="text-[11px] text-gray-500">
         门禁状态：契约、鉴权与可观测确认通道已确认；写执行待用户点击授权后在隔离会话完成首次端到端验证，
-        <strong>门禁尚未通过</strong>。能力由运行时只读探针 + 隔离验证结果动态驱动。
+        <strong>门禁尚未通过</strong>。能力由运行时只读探针 +
+        隔离验证结果动态驱动。
       </div>
     </div>
   );

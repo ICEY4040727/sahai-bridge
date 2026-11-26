@@ -16,13 +16,7 @@ import {
   readJsonlMetaWindow,
 } from "../transcript";
 
-const {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} = fs;
+const { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } = fs;
 
 const TEST_ROOT = resolve(import.meta.dirname, "../../../data");
 let fixtureRoot = "";
@@ -63,13 +57,17 @@ describe("ClaudeCodeAdapter — 凭据隔离与首尾窗口", () => {
       sessionsDir,
       projectsDir,
     ).discover();
-    expect(sessions.map((item) => item.externalSessionId)).toEqual(["cc-live-1"]);
+    expect(sessions.map((item) => item.externalSessionId)).toEqual([
+      "cc-live-1",
+    ]);
     expect(sessions[0].raw.kind).toBe("interactive");
     expect(isPidSessionJson("12345.deadbeef.key")).toBe(false);
     expect(
       isAllowedJsonlFile(join(projectsDir, "12345.deadbeef.key"), projectsDir),
     ).toBe(false);
-    expect(statSync(keyPath).size).toBe(Buffer.byteLength("SENSITIVE-NEVER-READ"));
+    expect(statSync(keyPath).size).toBe(
+      Buffer.byteLength("SENSITIVE-NEVER-READ"),
+    );
   });
 
   test("超大 .jsonl 仅首尾窗口读取并提取元信息", async () => {
@@ -93,7 +91,9 @@ describe("ClaudeCodeAdapter — 凭据隔离与首尾窗口", () => {
       projectsDir,
     );
     const discovered = await adapter.discover();
-    expect(discovered.some((item) => item.externalSessionId === "cc-history")).toBe(true);
+    expect(
+      discovered.some((item) => item.externalSessionId === "cc-history"),
+    ).toBe(true);
   });
 
   test("文件名白名单拒绝 .key 与非数字 json", () => {
@@ -118,7 +118,6 @@ describe("OpenCodeAdapter — 缺失源干净降级", () => {
 
 describe("v2 共享契约与门控", () => {
   test("SessionsSnapshot 兼容旧调用并支持可选计数", () => {
-    const now = new Date().toISOString();
     expect(
       SessionsSnapshot.parse({
         sessions: [],
@@ -127,7 +126,6 @@ describe("v2 共享契约与门控", () => {
       }),
     ).toEqual({ sessions: [], totalCount: 0, staleCount: 0 });
     expect(SessionsSnapshot.parse({ sessions: [] })).toEqual({ sessions: [] });
-    void now;
   });
 
   test("isMockSourceEnabled 默认测试态开启，显式 0 关闭", () => {
@@ -137,8 +135,11 @@ describe("v2 共享契约与门控", () => {
     try {
       expect(isMockSourceEnabled()).toBe(false);
     } finally {
-      if (prior === undefined) delete process.env.SAHAI_ENABLE_MOCK_SOURCE;
-      else process.env.SAHAI_ENABLE_MOCK_SOURCE = prior;
+      if (prior === undefined) {
+        delete process.env.SAHAI_ENABLE_MOCK_SOURCE;
+      } else {
+        process.env.SAHAI_ENABLE_MOCK_SOURCE = prior;
+      }
     }
   });
 

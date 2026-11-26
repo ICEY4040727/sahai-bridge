@@ -14,28 +14,24 @@
 import { existsSync, readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import type {
-  AuthResult,
-  ResolvedConfig,
-} from "./adapters/types.js";
-import type {
   ConfigStatus,
   ConfigUpdateResponse,
-  CredentialSource,
   UpdateConfigInput,
 } from "../../../shared/index.js";
+import { db } from "../db/client";
+import { settings } from "../db/schema";
+import type { AuthResult, ResolvedConfig } from "./adapters/types.js";
 import {
   AUTO_READ_CREDENTIAL_DEFAULT,
   CONFIG_FIELDS,
   KILO_DEFAULT_USERNAME,
   STORE_TRANSCRIPT_DEFAULT,
+  settingKey,
   TRANSCRIPT_MODE_DEFAULT,
   WB_DEFAULT_ENDPOINT,
-  WB_SETTINGS_JSON,
   WB_HTTP_ENDPOINTS,
-  settingKey,
+  WB_SETTINGS_JSON,
 } from "./config";
-import { db } from "../db/client";
-import { settings } from "../db/schema";
 
 // ---------------------------------------------------------------------------
 // 错误类型
@@ -61,16 +57,16 @@ export function redact(input: string): string {
     /(Authorization\s*[:=]\s*)(Bearer|Basic)\s+[^\s"',;]+/gi,
     "$1$2 [REDACTED]",
   );
-  out = out.replace(
-    /(Bearer|Basic)\s+[A-Za-z0-9+/=._-]{8,}/g,
-    "$1 [REDACTED]",
-  );
+  out = out.replace(/(Bearer|Basic)\s+[A-Za-z0-9+/=._-]{8,}/g, "$1 [REDACTED]");
   out = out.replace(
     /((?:token|password|passwd|secret|cookie|api[_-]?key|authorization)\s*[:=]\s*)([^\s"',;&]+)/gi,
     "$1[REDACTED]",
   );
   out = out.replace(/(\/\/[^/@\s:]+):([^@\s/]+)@/g, "$1:[REDACTED]@");
-  out = out.replace(/("(?:token|password|secret|cookie|authorization)"\s*:\s*)"[^"]*"/gi, '$1"[REDACTED]"');
+  out = out.replace(
+    /("(?:token|password|secret|cookie|authorization)"\s*:\s*)"[^"]*"/gi,
+    '$1"[REDACTED]"',
+  );
   return out;
 }
 
@@ -80,8 +76,12 @@ const SENSITIVE_KEY =
 
 /** 递归脱敏对象，用于错误详情 / 日志 */
 export function redactDetails(value: unknown): unknown {
-  if (typeof value === "string") return redact(value);
-  if (Array.isArray(value)) return value.map(redactDetails);
+  if (typeof value === "string") {
+    return redact(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(redactDetails);
+  }
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
@@ -104,10 +104,14 @@ const LOOPBACK_HOSTS = new Set([
 ]);
 
 export function isLoopbackUrl(raw: string | null | undefined): boolean {
-  if (!raw) return false;
+  if (!raw) {
+    return false;
+  }
   try {
     const url = new URL(raw);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return false;
+    }
     const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
     return LOOPBACK_HOSTS.has(host);
   } catch {
@@ -145,7 +149,9 @@ export async function safeGet(
   assertLoopback(rawUrl);
   try {
     const headers: Record<string, string> = { Accept: "application/json" };
-    if (authorization) headers.Authorization = authorization;
+    if (authorization) {
+      headers.Authorization = authorization;
+    }
     const response = await fetch(rawUrl, {
       method: "GET",
       headers,
@@ -186,7 +192,8 @@ export function kiloBasicAuth(
   password: string,
   username?: string | null,
 ): string {
-  const user = username && username.length > 0 ? username : KILO_DEFAULT_USERNAME;
+  const user =
+    username && username.length > 0 ? username : KILO_DEFAULT_USERNAME;
   const encoded = Buffer.from(`${user}:${password}`, "utf8").toString("base64");
   return `Basic ${encoded}`;
 }
@@ -221,8 +228,12 @@ export interface PathResolution {
 }
 
 function credentialEnvName(source: string): string {
-  if (source === "workbuddy") return "CODEBUDDY_GATEWAY_PASSWORD";
-  if (source === "kilo") return "KILO_SERVER_PASSWORD";
+  if (source === "workbuddy") {
+    return "CODEBUDDY_GATEWAY_PASSWORD";
+  }
+  if (source === "kilo") {
+    return "KILO_SERVER_PASSWORD";
+  }
   // 开放 source：统一中性环境变量前缀，绝不指向具体本机凭据文件
   return `SAHAI_${source.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_PASSWORD`;
 }
@@ -250,7 +261,8 @@ export async function resolveFromSahaiSettings(
   }
   return {
     value: null,
-    failureMode: "settings 表未配置手工凭证（可通过 PUT /v1/external-sessions/config 写入）",
+    failureMode:
+      "settings 表未配置手工凭证（可通过 PUT /v1/external-sessions/config 写入）",
   };
 }
 
@@ -258,7 +270,10 @@ export function resolveFromLocalSettingsJson(source: string): PathResolution {
   if (source === "workbuddy") {
     try {
       if (!existsSync(WB_SETTINGS_JSON)) {
-        return { value: null, failureMode: "本机 settings.json 不存在或不可读（只读）" };
+        return {
+          value: null,
+          failureMode: "本机 settings.json 不存在或不可读（只读）",
+        };
       }
       const text = readFileSync(WB_SETTINGS_JSON, "utf8");
       const parsed = JSON.parse(text) as Record<string, unknown>;
@@ -280,7 +295,8 @@ export function resolveFromLocalSettingsJson(source: string): PathResolution {
   }
   return {
     value: null,
-    failureMode: "未定位到只读本机 Kilo 配置（不臆造路径，可用 PUT /config 手工配置）",
+    failureMode:
+      "未定位到只读本机 Kilo 配置（不臆造路径，可用 PUT /config 手工配置）",
   };
 }
 
@@ -294,7 +310,8 @@ export interface CredentialPathStatus {
 export function credentialPaths(source: string): CredentialPathStatus[] {
   const env = resolveFromEnv(source);
   const cached = getCachedConfig(source);
-  const manualAvailable = cached.password !== null && cached.credentialSource === "manual";
+  const manualAvailable =
+    cached.password !== null && cached.credentialSource === "manual";
   const local = resolveFromLocalSettingsJson(source);
   return [
     {
@@ -339,7 +356,9 @@ export function listConfiguredSources(): string[] {
     ...configuredSources,
     ...configCache.keys(),
   ]);
-  if (isMockSourceEnabled()) all.add("mock");
+  if (isMockSourceEnabled()) {
+    all.add("mock");
+  }
   return Array.from(all);
 }
 
@@ -362,7 +381,9 @@ export function getCachedConfig(source: string): ResolvedConfig {
 }
 
 function parseBoolean(value: string | null, fallback: boolean): boolean {
-  if (value === null) return fallback;
+  if (value === null) {
+    return fallback;
+  }
   return value === "true" || value === "1";
 }
 
@@ -379,9 +400,15 @@ export async function loadConfigs(): Promise<void> {
  */
 async function loadConfigIntoCache(source: string): Promise<void> {
   const base = defaultConfig(source);
-  const password = await readSetting(settingKey(source, CONFIG_FIELDS.password));
-  const username = await readSetting(settingKey(source, CONFIG_FIELDS.username));
-  const endpoint = await readSetting(settingKey(source, CONFIG_FIELDS.endpoint));
+  const password = await readSetting(
+    settingKey(source, CONFIG_FIELDS.password),
+  );
+  const username = await readSetting(
+    settingKey(source, CONFIG_FIELDS.username),
+  );
+  const endpoint = await readSetting(
+    settingKey(source, CONFIG_FIELDS.endpoint),
+  );
   const autoRead = await readSetting(
     settingKey(source, CONFIG_FIELDS.autoReadEnabled),
   );
@@ -400,7 +427,9 @@ async function loadConfigIntoCache(source: string): Promise<void> {
     credentialSource: password && password.length > 0 ? "manual" : "none",
     storeTranscript: parseBoolean(storeTranscript, STORE_TRANSCRIPT_DEFAULT),
     transcriptMode:
-      transcriptMode === "off" || transcriptMode === "memory" || transcriptMode === "persist"
+      transcriptMode === "off" ||
+      transcriptMode === "memory" ||
+      transcriptMode === "persist"
         ? transcriptMode
         : TRANSCRIPT_MODE_DEFAULT,
   });
@@ -413,8 +442,12 @@ async function loadConfigIntoCache(source: string): Promise<void> {
  */
 export function resolveSecret(source: string): ResolvedConfig {
   const cached = getCachedConfig(source);
-  if (cached.password) return cached;
-  if (!cached.autoReadEnabled) return cached;
+  if (cached.password) {
+    return cached;
+  }
+  if (!cached.autoReadEnabled) {
+    return cached;
+  }
   const env = resolveFromEnv(source);
   if (env.value) {
     return { ...cached, password: env.value, credentialSource: "auto-read" };
@@ -457,13 +490,22 @@ export async function updateConfig(
   if (input.endpoint !== undefined) {
     // 非 loopback 直接拒绝，且不出站
     assertLoopback(input.endpoint);
-    await writeSetting(settingKey(source, CONFIG_FIELDS.endpoint), input.endpoint);
+    await writeSetting(
+      settingKey(source, CONFIG_FIELDS.endpoint),
+      input.endpoint,
+    );
   }
   if (input.password !== undefined && input.password.length > 0) {
-    await writeSetting(settingKey(source, CONFIG_FIELDS.password), input.password);
+    await writeSetting(
+      settingKey(source, CONFIG_FIELDS.password),
+      input.password,
+    );
   }
   if (input.username !== undefined) {
-    await writeSetting(settingKey(source, CONFIG_FIELDS.username), input.username);
+    await writeSetting(
+      settingKey(source, CONFIG_FIELDS.username),
+      input.username,
+    );
   }
   if (input.autoReadEnabled !== undefined) {
     await writeSetting(
@@ -525,7 +567,9 @@ export async function authenticateViaSahaiBoot(
   const endpoint = config.endpoint ?? WB_DEFAULT_ENDPOINT;
   if (!config.password) {
     const paths = credentialPaths(source);
-    const failures = paths.map((p) => `${p.path}: ${p.failureMode ?? "available"}`).join(" | ");
+    const failures = paths
+      .map((p) => `${p.path}: ${p.failureMode ?? "available"}`)
+      .join(" | ");
     return {
       state: "auth_required",
       reason: `需凭证：${failures}`,
@@ -537,7 +581,8 @@ export async function authenticateViaSahaiBoot(
   if (result.status === 401) {
     return {
       state: "auth_required",
-      reason: "AUTH_REQUIRED：凭证无效或缺失，请通过 PUT /v1/external-sessions/config 手工配置",
+      reason:
+        "AUTH_REQUIRED：凭证无效或缺失，请通过 PUT /v1/external-sessions/config 手工配置",
       probedAt: now,
     };
   }
@@ -554,7 +599,9 @@ export async function authenticateViaSahaiBoot(
 /** 供适配器使用的当前凭证头（无凭证返回 null） */
 export function currentAuthorizationHeader(source: string): string | null {
   const config = resolveSecret(source);
-  if (!config.password) return null;
+  if (!config.password) {
+    return null;
+  }
   return source === "kilo"
     ? kiloBasicAuth(config.password, config.username)
     : bearerAuth(config.password);

@@ -21,7 +21,9 @@ async function getAllSettings(): Promise<Settings> {
   const result: Record<string, unknown> = {};
   for (const key of SETTING_KEYS) {
     const stored = settingsMap.get(key);
-    if (stored !== undefined) {
+    if (stored === undefined) {
+      result[key] = SETTINGS_DEFAULTS[key];
+    } else {
       // Parse stored value based on the default type
       const defaultValue = SETTINGS_DEFAULTS[key];
       if (typeof defaultValue === "boolean") {
@@ -31,8 +33,6 @@ async function getAllSettings(): Promise<Settings> {
       } else {
         result[key] = stored;
       }
-    } else {
-      result[key] = SETTINGS_DEFAULTS[key];
     }
   }
 
@@ -87,7 +87,9 @@ function hasControlChars(value: string): boolean {
  * 跨平台可执行校验：进程内 Bun.which + 文件系统检查。
  * 绝不拼 shell 字符串、不调用 which/execSync，特殊字符安全返回 false。
  */
-async function validateExecutablePath(raw: unknown): Promise<ValidatePathResponse> {
+async function validateExecutablePath(
+  raw: unknown,
+): Promise<ValidatePathResponse> {
   if (typeof raw !== "string" || raw.trim().length === 0) {
     return {
       valid: false,
@@ -126,12 +128,19 @@ async function validateExecutablePath(raw: unknown): Promise<ValidatePathRespons
     !WINDOWS_EXECUTABLE_SUFFIXES.some((suffix) =>
       candidate.toLowerCase().endsWith(suffix),
     )
-      ? [candidate, ...WINDOWS_EXECUTABLE_SUFFIXES.map((suffix) => `${candidate}${suffix}`)]
+      ? [
+          candidate,
+          ...WINDOWS_EXECUTABLE_SUFFIXES.map(
+            (suffix) => `${candidate}${suffix}`,
+          ),
+        ]
       : [candidate];
   for (const file of candidates) {
     try {
       const info = await stat(file);
-      if (!info.isFile()) continue;
+      if (!info.isFile()) {
+        continue;
+      }
       if (process.platform === "win32") {
         if (
           !WINDOWS_EXECUTABLE_SUFFIXES.some((suffix) =>
@@ -168,7 +177,8 @@ async function validateExecutablePath(raw: unknown): Promise<ValidatePathRespons
 // POST /v1/settings/validate-path - Validate a command path
 app.post("/validate-path", async (c) => {
   const body = await c.req.json().catch(() => null);
-  const input = body && typeof body === "object" ? (body as { path?: unknown }) : {};
+  const input =
+    body && typeof body === "object" ? (body as { path?: unknown }) : {};
   return c.json(await validateExecutablePath(input.path));
 });
 

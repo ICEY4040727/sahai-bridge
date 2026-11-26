@@ -3,8 +3,12 @@
  * 全部为纯内存测试，不发任何出站请求。
  */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { observe, resetConsumedEchoKeys, validateTranscriptEcho } from "../confirmation";
 import type { ObservableContext, RawTranscriptRecord } from "../adapters/types";
+import {
+  observe,
+  resetConsumedEchoKeys,
+  validateTranscriptEcho,
+} from "../confirmation";
 
 function record(patch: Partial<RawTranscriptRecord> = {}): RawTranscriptRecord {
   return {
@@ -59,7 +63,9 @@ beforeEach(() => {
 
 describe("observe — ≤2s 可观测确认", () => {
   test("observable=null → none（命令不抛异常也绝不判 delivered）", async () => {
-    expect(await observe(null, new Date().toISOString(), "x", "conv-1")).toBe("none");
+    expect(await observe(null, new Date().toISOString(), "x", "conv-1")).toBe(
+      "none",
+    );
   });
 
   test("mock provider 有源侧受理信号 → source_ack", async () => {
@@ -116,16 +122,23 @@ describe("validateTranscriptEcho — 严格归属六条", () => {
       actionCreatedAt: new Date(Date.now() - 5000).toISOString(),
       hasIndependentSignal: true,
     };
-    expect(validateTranscriptEcho(record({ role: "assistant" }), target)).toBe(false);
+    expect(validateTranscriptEcho(record({ role: "assistant" }), target)).toBe(
+      false,
+    );
     expect(
       validateTranscriptEcho(
         record({ sourceTs: new Date(Date.now() - 10000).toISOString() }),
         target,
       ),
     ).toBe(false);
-    expect(validateTranscriptEcho(record({ content: "other" }), target)).toBe(false);
+    expect(validateTranscriptEcho(record({ content: "other" }), target)).toBe(
+      false,
+    );
     expect(
-      validateTranscriptEcho(record({ dedupeKey: "workbuddy:other:msg-1:" }), target),
+      validateTranscriptEcho(
+        record({ dedupeKey: "workbuddy:other:msg-1:" }),
+        target,
+      ),
     ).toBe(false);
     expect(
       validateTranscriptEcho(record({ recordType: "reasoning" }), target),

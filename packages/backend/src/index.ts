@@ -41,11 +41,17 @@ function decodeRequestPath(requestPath: string): string | null {
 
 /** 静态资源路径必须严格位于 resolve(staticDir) 内，阻断 .. 穿越与格式错误 */
 function resolveStaticFile(requestPath: string): string | null {
-  if (!staticRoot) return null;
+  if (!staticRoot) {
+    return null;
+  }
   const decoded = decodeRequestPath(requestPath);
-  if (decoded === null) return null;
+  if (decoded === null) {
+    return null;
+  }
   const candidate = resolve(staticRoot, `.${decoded}`);
-  const rootPrefix = staticRoot.endsWith(sep) ? staticRoot : `${staticRoot}${sep}`;
+  const rootPrefix = staticRoot.endsWith(sep)
+    ? staticRoot
+    : `${staticRoot}${sep}`;
   if (candidate !== staticRoot && !candidate.startsWith(rootPrefix)) {
     return null;
   }
@@ -53,9 +59,13 @@ function resolveStaticFile(requestPath: string): string | null {
 }
 
 function isServableStaticFile(candidate: string): boolean {
-  if (!staticRoot || !existsSync(candidate)) return false;
+  if (!(staticRoot && existsSync(candidate))) {
+    return false;
+  }
   try {
-    if (!realpathSync(candidate) || !statSync(candidate).isFile()) return false;
+    if (!(realpathSync(candidate) && statSync(candidate).isFile())) {
+      return false;
+    }
     const realRoot = realpathSync(staticRoot);
     const realPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
     const realCandidate = realpathSync(candidate);
@@ -120,7 +130,11 @@ if (staticDir && staticRoot) {
   // 该路由必须放行无扩展名的 SPA 路由（如 /sessions），由后续 catch-all 回退 index.html。
   app.get("/:fileName", async (c, next) => {
     const candidate = resolveStaticFile(c.req.path);
-    if (!candidate || extname(candidate) === "" || !isServableStaticFile(candidate)) {
+    if (
+      !candidate ||
+      extname(candidate) === "" ||
+      !isServableStaticFile(candidate)
+    ) {
       return next();
     }
     const file = Bun.file(candidate);
@@ -187,7 +201,7 @@ export const server = Bun.serve({
 // 表现为端口在监听但请求随机落空 / 永不响应。此处只保留单一显式 serve。
 
 // live_sessions_bridge：只读探测 + 发现循环（不阻塞 HTTP 服务启动）
-void bootstrapLiveSessions().catch((error: unknown) => {
+bootstrapLiveSessions().catch((error: unknown) => {
   // 凭证与正文绝不落日志
   console.error("[live-sessions] bootstrap failed:", redact(String(error)));
 });

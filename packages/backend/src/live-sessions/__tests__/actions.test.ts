@@ -6,6 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
+import type { Capability } from "../../../../shared/index.js";
 import { db, runMigrations } from "../../db/client";
 import {
   externalSessionEvents,
@@ -14,9 +15,6 @@ import {
 } from "../../db/schema";
 import { actionService, SessionNotFoundError } from "../actions";
 import { registerAdapter, unregisterAdapter } from "../adapters/index";
-import { isolationGuard } from "../isolation";
-import { HOST_SESSION_MATCH } from "../config";
-import { liveSessionStore } from "../store";
 import type {
   ActionResult,
   AuthResult,
@@ -27,7 +25,9 @@ import type {
   ResolvedConfig,
   SessionSourceAdapter,
 } from "../adapters/types";
-import type { Capability } from "../../../../shared/index.js";
+import { HOST_SESSION_MATCH } from "../config";
+import { isolationGuard } from "../isolation";
+import { liveSessionStore } from "../store";
 
 const SOURCE = "test-actions";
 const createdIds: string[] = [];
@@ -146,7 +146,9 @@ function discovered(externalId: string, host: boolean): DiscoveredSession {
     sourceStatus: host ? "interactive" : "isolated",
     normalizedState: "idle",
     cwd: "sahai-worktree",
-    endpoint: host ? `http://${HOST_SESSION_MATCH.endpoint}` : "http://127.0.0.1:9999",
+    endpoint: host
+      ? `http://${HOST_SESSION_MATCH.endpoint}`
+      : "http://127.0.0.1:9999",
     pid: host ? HOST_SESSION_MATCH.pid : 4242,
     startedAt: now,
     updatedAt: now,
@@ -158,10 +160,22 @@ function discovered(externalId: string, host: boolean): DiscoveredSession {
   };
 }
 
-function capabilities(state: "verified" | "unknown" | "unsupported"): Capability[] {
+function capabilities(
+  state: "verified" | "unknown" | "unsupported",
+): Capability[] {
   return [
-    { action: "message", state, reason: state === "unknown" ? "该动作尚未验证" : undefined, fallback: false },
-    { action: "abort", state, reason: state === "unknown" ? "该动作尚未验证" : undefined, fallback: false },
+    {
+      action: "message",
+      state,
+      reason: state === "unknown" ? "该动作尚未验证" : undefined,
+      fallback: false,
+    },
+    {
+      action: "abort",
+      state,
+      reason: state === "unknown" ? "该动作尚未验证" : undefined,
+      fallback: false,
+    },
     { action: "resume", state, reason: undefined, fallback: true },
   ];
 }

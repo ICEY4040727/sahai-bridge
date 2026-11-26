@@ -37,7 +37,9 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 function formatTs(value: Date | null | undefined): string {
-  if (!value) return "—";
+  if (!value) {
+    return "—";
+  }
   return new Date(value).toLocaleTimeString("zh-CN", { hour12: false });
 }
 
@@ -61,16 +63,17 @@ export function TranscriptPanel({
       </div>
 
       <div className="rounded-md bg-blue-50 px-2 py-2 text-xs text-blue-800">
-        <strong>正文仅实时窗口、刷新后不保留。</strong>{" "}
-        读取后即时推送 SSE；{" "}
+        <strong>正文仅实时窗口、刷新后不保留。</strong> 读取后即时推送 SSE；{" "}
         {storeTranscript
           ? "当前已开启落库（storeTranscript=true），正文会写入本地库。"
           : "默认不落库（storeTranscript=false），只保留最近 N 条内存窗口。"}
       </div>
       <div className="text-[11px] text-gray-500">
-        U11 已定位本地正文通道（`projects/&lt;cwd-slug&gt;/&lt;conversationId&gt;.jsonl` 追加写 tail）；
-        `tasks/&lt;id&gt;/1.json` 是任务清单，已显式排除、不混入正文流。
-        默认只推元信息（recordType / id / timestamp / role / cwd / sessionId），不粘贴正文内容。
+        U11
+        已定位本地正文通道（`projects/&lt;cwd-slug&gt;/&lt;conversationId&gt;.jsonl`
+        追加写 tail）； `tasks/&lt;id&gt;/1.json`
+        是任务清单，已显式排除、不混入正文流。 默认只推元信息（recordType / id /
+        timestamp / role / cwd / sessionId），不粘贴正文内容。
       </div>
 
       {truncated && (
@@ -100,7 +103,9 @@ export function TranscriptPanel({
                 <span>{record.recordType}</span>
                 {record.role && <span>role={record.role}</span>}
                 <span>{formatTs(record.sourceTs ?? record.createdAt)}</span>
-                {record.parentId && <span>parent={record.parentId.slice(0, 8)}</span>}
+                {record.parentId && (
+                  <span>parent={record.parentId.slice(0, 8)}</span>
+                )}
               </div>
               <div className="text-gray-400">
                 id={record.sourceRecordId ?? record.id}
@@ -130,7 +135,8 @@ export function TranscriptPanel({
         </div>
         {statusRecords.length === 0 ? (
           <div className="mt-1 text-[11px] text-gray-400">
-            暂无状态事件（sessions/*.json mtime、正文文件重写、ai-title、file-history-snapshot 等）。
+            暂无状态事件（sessions/*.json
+            mtime、正文文件重写、ai-title、file-history-snapshot 等）。
           </div>
         ) : (
           <div className="mt-1 max-h-32 space-y-1 overflow-y-auto">

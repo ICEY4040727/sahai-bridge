@@ -46,13 +46,23 @@ function toIso(value: unknown): string | null {
 
 /** Windows 下裸 .cmd shim 可能触发 ENOENT，优先解析实际包装器 */
 function resolveCommand(bin: string): string {
-  if (bin.includes("/") || bin.includes("\\")) return bin;
+  if (bin.includes("/") || bin.includes("\\")) {
+    return bin;
+  }
   const resolved = Bun.which(bin);
-  if (!resolved) return bin;
-  if (process.platform !== "win32") return resolved;
-  if (/\.(cmd|exe|bat)$/i.test(resolved)) return resolved;
+  if (!resolved) {
+    return bin;
+  }
+  if (process.platform !== "win32") {
+    return resolved;
+  }
+  if (/\.(cmd|exe|bat)$/i.test(resolved)) {
+    return resolved;
+  }
   for (const ext of [".cmd", ".exe", ".bat"]) {
-    if (existsSync(`${resolved}${ext}`)) return `${resolved}${ext}`;
+    if (existsSync(`${resolved}${ext}`)) {
+      return `${resolved}${ext}`;
+    }
   }
   return resolved;
 }
@@ -69,9 +79,14 @@ function nestedTime(raw: Record<string, unknown>): Record<string, unknown> {
 
 function fromApiSession(value: unknown): DiscoveredSession | null {
   const raw = asRecord(value);
-  if (!raw) return null;
-  const id = asString(raw.id) ?? asString(raw.sessionID) ?? asString(raw.sessionId);
-  if (!id) return null;
+  if (!raw) {
+    return null;
+  }
+  const id =
+    asString(raw.id) ?? asString(raw.sessionID) ?? asString(raw.sessionId);
+  if (!id) {
+    return null;
+  }
   const time = nestedTime(raw);
   const updatedAt =
     toIso(raw.time_updated) ??
@@ -100,7 +115,8 @@ function fromApiSession(value: unknown): DiscoveredSession | null {
     updatedAt,
     lastSeenAt: updatedAt,
     lastHeartbeat: null,
-    capabilityNotes: "OpenCode 只读发现；控制动作未做 401→200 验收，保持 unknown",
+    capabilityNotes:
+      "OpenCode 只读发现；控制动作未做 401→200 验收，保持 unknown",
     readChannelState: "ok",
     raw: { id },
   };
@@ -126,19 +142,26 @@ export class OpenCodeAdapter implements SessionSourceAdapter {
   async discover(): Promise<DiscoveredSession[]> {
     if (this.commandAvailable()) {
       const cli = await this.discoverViaCli();
-      if (cli !== null) return cli;
+      if (cli !== null) {
+        return cli;
+      }
     }
-    if (existsSync(this.dbPath)) return this.discoverViaDb();
+    if (existsSync(this.dbPath)) {
+      return this.discoverViaDb();
+    }
     return [];
   }
 
   private async discoverViaCli(): Promise<DiscoveredSession[] | null> {
     const command = resolveCommand(this.bin);
     try {
-      const child = Bun.spawn([command, "session", "list", "--format", "json"], {
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+      const child = Bun.spawn(
+        [command, "session", "list", "--format", "json"],
+        {
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
       const timer = setTimeout(() => child.kill(), SPAWN_TIMEOUT_MS);
       const [stdout, stderr] = await Promise.all([
         new Response(child.stdout).text(),
@@ -171,7 +194,9 @@ export class OpenCodeAdapter implements SessionSourceAdapter {
         const tables = db
           .query("SELECT name FROM sqlite_master WHERE type='table'")
           .all() as { name: string }[];
-        if (!tables.some((table) => table.name === "session")) return [];
+        if (!tables.some((table) => table.name === "session")) {
+          return [];
+        }
         const rows = db
           .query(
             "SELECT id, title, directory, time_created, time_updated FROM session ORDER BY time_updated DESC LIMIT 200",
@@ -188,19 +213,32 @@ export class OpenCodeAdapter implements SessionSourceAdapter {
     }
   }
 
-  subscribe(_session: DiscoveredSession, _onEvent: (event: RawEvent) => void): () => void {
-    return () => {};
+  subscribe(
+    _session: DiscoveredSession,
+    _onEvent: (event: RawEvent) => void,
+  ): () => void {
+    // OpenCode 的事件由轮询（opencode.db / CLI）产生，无推送通道可退订
+    return () => undefined;
   }
 
   getCapabilities(_session: DiscoveredSession): Capability[] {
-    const pending = (action: Capability["action"], fallback = false): Capability => ({
+    const pending = (
+      action: Capability["action"],
+      fallback = false,
+    ): Capability => ({
       action,
       state: "unknown",
-      reason: "OpenCode 控制面未完成 loopback 401→200 鉴权验证，保持 unknown 置灰",
+      reason:
+        "OpenCode 控制面未完成 loopback 401→200 鉴权验证，保持 unknown 置灰",
       fallback,
       fallbackNote: fallback ? "可能派生新会话（非原会话继续）" : undefined,
     });
-    return [pending("message"), pending("abort"), pending("resume", true), pending("attach")];
+    return [
+      pending("message"),
+      pending("abort"),
+      pending("resume", true),
+      pending("attach"),
+    ];
   }
 
   async send(): Promise<ActionResult> {

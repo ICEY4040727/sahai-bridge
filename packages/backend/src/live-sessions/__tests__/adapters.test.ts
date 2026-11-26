@@ -11,8 +11,6 @@ import {
 } from "../adapters/index";
 import { kiloAdapter } from "../adapters/kilo";
 import { mockAdapter } from "../adapters/mock";
-import { workbuddyAdapter } from "../adapters/workbuddy";
-import { KILO_HTTP_ENDPOINTS, KILO_HTTP_PREFIX_CANDIDATES } from "../config";
 import type {
   ActionResult,
   AuthResult,
@@ -22,6 +20,8 @@ import type {
   ResolvedConfig,
   SessionSourceAdapter,
 } from "../adapters/types";
+import { workbuddyAdapter } from "../adapters/workbuddy";
+import { KILO_HTTP_ENDPOINTS, KILO_HTTP_PREFIX_CANDIDATES } from "../config";
 
 function session(): DiscoveredSession {
   const now = new Date().toISOString();
@@ -59,7 +59,8 @@ function fakeAdapter(id: string): SessionSourceAdapter {
     id,
     label: `Fake ${id}`,
     discover: async () => [],
-    subscribe: (_s: DiscoveredSession, _cb: (event: RawEvent) => void) => () => {},
+    subscribe:
+      (_s: DiscoveredSession, _cb: (event: RawEvent) => void) => () => {},
     getCapabilities: () => [],
     send: async () => failure(),
     abort: async () => failure(),
@@ -131,7 +132,9 @@ describe("能力三态 — 未验证不隐藏、不硬编码 unsupported（D2 �
   test("mock 源 abort 与 send 同等实现，均不是硬编码 unsupported", () => {
     const caps = mockAdapter.getCapabilities(session());
     expect(caps.find((item) => item.action === "abort")?.state).toBe("unknown");
-    expect(caps.find((item) => item.action === "message")?.state).toBe("unknown");
+    expect(caps.find((item) => item.action === "message")?.state).toBe(
+      "unknown",
+    );
   });
 });
 

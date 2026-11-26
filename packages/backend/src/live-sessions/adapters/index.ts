@@ -4,16 +4,14 @@
  * 新增源 = 一个 `adapters/<name>.ts` + 本文件底部一行 `registerAdapter(...)`；
  * 核心 / 数据模型 / 视图零改动。`source` 为开放 `z.string()`。
  */
-import {
-  isMockSourceEnabled,
-} from "../config";
+import { isMockSourceEnabled } from "../config";
 import { registerConfiguredSource } from "../secrets";
 import { claudeCodeAdapter } from "./claude-code";
 import { kiloAdapter } from "./kilo";
 import { mockAdapter } from "./mock";
 import { openCodeAdapter } from "./opencode";
-import { workbuddyAdapter } from "./workbuddy";
 import type { SessionSourceAdapter } from "./types.js";
+import { workbuddyAdapter } from "./workbuddy";
 
 const registry = new Map<string, SessionSourceAdapter>();
 
@@ -49,4 +47,6 @@ registerAdapter(kiloAdapter);
 registerAdapter(workbuddyAdapter);
 registerAdapter(claudeCodeAdapter);
 registerAdapter(openCodeAdapter);
-if (isMockSourceEnabled()) registerAdapter(mockAdapter);
+if (isMockSourceEnabled()) {
+  registerAdapter(mockAdapter);
+}

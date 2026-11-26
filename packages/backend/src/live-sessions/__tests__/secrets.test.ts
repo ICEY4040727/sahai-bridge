@@ -8,13 +8,13 @@ import { like } from "drizzle-orm";
 import { db, runMigrations } from "../../db/client";
 import { settings } from "../../db/schema";
 import {
-  LoopbackRejectionError,
   authenticateViaSahaiBoot,
   credentialPaths,
   getConfigStatus,
   getConfigStatuses,
   isLoopbackUrl,
   kiloBasicAuth,
+  LoopbackRejectionError,
   loadConfigs,
   redact,
   redactDetails,
@@ -30,7 +30,9 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-  await db.delete(settings).where(like(settings.key, `liveSessions.${SOURCE}.%`));
+  await db
+    .delete(settings)
+    .where(like(settings.key, `liveSessions.${SOURCE}.%`));
 });
 
 describe("redact — Authorization / Bearer / token / cookie / URL userinfo", () => {
@@ -41,7 +43,9 @@ describe("redact — Authorization / Bearer / token / cookie / URL userinfo", ()
     expect(redact(`password=${secret}`)).not.toContain(secret);
     expect(redact(`token: ${secret}`)).not.toContain(secret);
     expect(redact(`{"cookie": "${secret}"}`)).not.toContain(secret);
-    expect(redact(`http://user:${secret}@127.0.0.1:9999`)).not.toContain(secret);
+    expect(redact(`http://user:${secret}@127.0.0.1:9999`)).not.toContain(
+      secret,
+    );
     expect(redact("普通错误信息")).toContain("普通错误信息");
   });
 
@@ -86,7 +90,9 @@ describe("凭证三条回退路径与手工配置", () => {
       expect(result.value).toBeNull();
       expect(result.failureMode).toContain("KILO_SERVER_PASSWORD");
     } finally {
-      if (original !== undefined) process.env.KILO_SERVER_PASSWORD = original;
+      if (original !== undefined) {
+        process.env.KILO_SERVER_PASSWORD = original;
+      }
     }
   });
 

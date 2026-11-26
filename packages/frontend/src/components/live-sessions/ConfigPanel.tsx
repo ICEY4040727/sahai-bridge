@@ -48,9 +48,15 @@ export function ConfigPanel({
   onSave,
   onClose,
 }: ConfigPanelProps) {
-  const [source, setSource] = useState<string>(configs[0]?.source ?? "workbuddy");
+  const [source, setSource] = useState<string>(
+    configs[0]?.source ?? "workbuddy",
+  );
   const [draft, setDraft] = useState<Draft>(() =>
-    draftFrom(configs.find((item) => item.source === (configs[0]?.source ?? "workbuddy"))),
+    draftFrom(
+      configs.find(
+        (item) => item.source === (configs[0]?.source ?? "workbuddy"),
+      ),
+    ),
   );
 
   useEffect(() => {
@@ -69,7 +75,9 @@ export function ConfigPanel({
     if (draft.endpoint.trim().length > 0) {
       input.endpoint = draft.endpoint.trim();
     }
-    if (draft.password.length > 0) input.password = draft.password;
+    if (draft.password.length > 0) {
+      input.password = draft.password;
+    }
     if (source === "kilo" && draft.username.trim().length > 0) {
       input.username = draft.username.trim();
     }
@@ -107,16 +115,18 @@ export function ConfigPanel({
                   {item.source}
                 </option>
               ))}
-              {configs.length === 0 && <option value="workbuddy">workbuddy</option>}
+              {configs.length === 0 && (
+                <option value="workbuddy">workbuddy</option>
+              )}
             </select>
           </label>
 
           <div className="rounded-md bg-gray-50 px-2 py-2 text-gray-600">
             <div>
               当前状态：configured={current?.configured ? "true" : "false"} ·
-              credentialSource={current?.credentialSource ?? "none"} ·
-              loopback={current?.loopback ? "true" : "false"} ·
-              storeTranscript={current?.storeTranscript ? "true" : "false"}
+              credentialSource={current?.credentialSource ?? "none"} · loopback=
+              {current?.loopback ? "true" : "false"} · storeTranscript=
+              {current?.storeTranscript ? "true" : "false"}
             </div>
             <div className="mt-1">
               密码<strong>永不回显</strong>。留空表示不修改；仅回
@@ -139,7 +149,9 @@ export function ConfigPanel({
           </label>
 
           <label className="block">
-            <span className="font-medium">密码（写入 settings 表，不回显）</span>
+            <span className="font-medium">
+              密码（写入 settings 表，不回显）
+            </span>
             <input
               type="password"
               value={draft.password}
@@ -154,20 +166,25 @@ export function ConfigPanel({
 
           {source === "kilo" && (
             <label className="block">
-              <span className="font-medium">Basic auth 用户名（默认 kilo）</span>
+              <span className="font-medium">
+                Basic auth 用户名（默认 kilo）
+              </span>
               <input
                 type="text"
                 value={draft.username}
                 onChange={(event) =>
-                  setDraft((prev) => ({ ...prev, username: event.target.value }))
+                  setDraft((prev) => ({
+                    ...prev,
+                    username: event.target.value,
+                  }))
                 }
                 placeholder="kilo"
                 className="mt-1 w-full rounded-md border border-gray-200 px-2 py-1 font-mono"
               />
               <span className="mt-1 block text-gray-500">
-                自启受控 server：KILO_SERVER_PASSWORD=&lt;secret&gt; kilo serve --port
-                &lt;p&gt;，然后在此填 endpoint + 密码。401→200 实跑前 send / abort 仍
-                unknown 置灰。
+                自启受控 server：KILO_SERVER_PASSWORD=&lt;secret&gt; kilo serve
+                --port &lt;p&gt;，然后在此填 endpoint + 密码。401→200 实跑前
+                send / abort 仍 unknown 置灰。
               </span>
             </label>
           )}
@@ -204,9 +221,9 @@ export function ConfigPanel({
               }
             />
             <span>
-              落库正文（默认关）。关闭时 `external_session_events` 只存状态事件且
-              content=NULL；Kilo export 与 WorkBuddy jsonl tail 读取后即时推 SSE、
-              只保留最近 N=200 条内存窗口，刷新后不保留。
+              落库正文（默认关）。关闭时 `external_session_events`
+              只存状态事件且 content=NULL；Kilo export 与 WorkBuddy jsonl tail
+              读取后即时推 SSE、 只保留最近 N=200 条内存窗口，刷新后不保留。
             </span>
           </label>
 
@@ -246,7 +263,7 @@ export function ConfigPanel({
           <button
             type="button"
             disabled={busy}
-            onClick={() => void save()}
+            onClick={() => save()}
             className="rounded-md bg-gray-900 px-3 py-1 text-xs text-white disabled:opacity-50"
           >
             {busy ? "保存中" : "保存（PUT /config）"}

@@ -88,7 +88,9 @@ app.post("/onboard", async (c) => {
         error: {
           code: "BAD_REQUEST",
           message: "cwd 不能为空",
-          details: { issues: parsed.error.issues.map((issue) => issue.message) },
+          details: {
+            issues: parsed.error.issues.map((issue) => issue.message),
+          },
         },
       },
       400,
@@ -123,16 +125,21 @@ app.post("/onboard", async (c) => {
         await db.insert(repositories).values(created);
         return created;
       })());
-    const response: OnboardRepositoryResponse = OnboardRepositoryResponseSchema.parse({
-      repository,
-      alreadyExists: Boolean(existing),
-      resolvedRootPath: resolved.rootPath,
-      fromWorktree: resolved.fromWorktree,
-    });
+    const response: OnboardRepositoryResponse =
+      OnboardRepositoryResponseSchema.parse({
+        repository,
+        alreadyExists: Boolean(existing),
+        resolvedRootPath: resolved.rootPath,
+        fromWorktree: resolved.fromWorktree,
+      });
     return c.json(response, existing ? 200 : 201);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (error instanceof GitError || message.includes("Git") || message.includes("目录")) {
+    if (
+      error instanceof GitError ||
+      message.includes("Git") ||
+      message.includes("目录")
+    ) {
       return c.json({ error: { code: "BAD_REQUEST", message } }, 400);
     }
     return c.json({ error: { code: "INTERNAL_ERROR", message } }, 500);
@@ -200,30 +207,30 @@ app.put("/:id", async (c) => {
   const updated = {
     name: body.name ?? existing[0].name,
     description:
-      body.description !== undefined
-        ? body.description
-        : existing[0].description,
+      body.description === undefined
+        ? existing[0].description
+        : body.description,
     path: body.path ?? existing[0].path,
     defaultBranch: body.defaultBranch ?? existing[0].defaultBranch,
     // Lifecycle scripts - allow null to clear values
     setupScript:
-      body.setupScript !== undefined
-        ? body.setupScript
-        : existing[0].setupScript,
+      body.setupScript === undefined
+        ? existing[0].setupScript
+        : body.setupScript,
     startScript:
-      body.startScript !== undefined
-        ? body.startScript
-        : existing[0].startScript,
+      body.startScript === undefined
+        ? existing[0].startScript
+        : body.startScript,
     completeScript:
-      body.completeScript !== undefined
-        ? body.completeScript
-        : existing[0].completeScript,
+      body.completeScript === undefined
+        ? existing[0].completeScript
+        : body.completeScript,
     cleanupScript:
-      body.cleanupScript !== undefined
-        ? body.cleanupScript
-        : existing[0].cleanupScript,
+      body.cleanupScript === undefined
+        ? existing[0].cleanupScript
+        : body.cleanupScript,
     copyFiles:
-      body.copyFiles !== undefined ? body.copyFiles : existing[0].copyFiles,
+      body.copyFiles === undefined ? existing[0].copyFiles : body.copyFiles,
     updatedAt: now,
   };
 

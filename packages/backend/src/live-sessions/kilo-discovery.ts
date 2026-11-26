@@ -29,17 +29,17 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { kiloAdapter } from "./adapters/kilo";
 import {
+  KILO_DEFAULT_USERNAME,
+  KILO_HTTP_ENDPOINTS,
+  KILO_HTTP_PREFIX_CANDIDATES,
+} from "./config";
+import {
   getCachedConfig,
   kiloBasicAuth,
   redact,
   safeGet,
   updateConfig,
 } from "./secrets";
-import {
-  KILO_DEFAULT_USERNAME,
-  KILO_HTTP_ENDPOINTS,
-  KILO_HTTP_PREFIX_CANDIDATES,
-} from "./config";
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 const HELPER_EXE = join(THIS_DIR, "bin", "kilo-env-read-win.exe");
@@ -55,24 +55,34 @@ export interface NetstatRow {
 }
 
 /** 解析单条 `127.0.0.1:5576` 或 `[::1]:4096` 形式的本地地址，返回地址与端口 */
-function parseLocalEndpoint(local: string): { address: string; port: number } | null {
+function parseLocalEndpoint(
+  local: string,
+): { address: string; port: number } | null {
   let address: string;
   let port: number;
   if (local.startsWith("[")) {
     const close = local.indexOf("]");
-    if (close === -1) return null;
+    if (close === -1) {
+      return null;
+    }
     address = local.slice(1, close);
     const after = local.slice(close + 1);
     const colon = after.indexOf(":");
-    if (colon === -1) return null;
+    if (colon === -1) {
+      return null;
+    }
     port = Number.parseInt(after.slice(colon + 1), 10);
   } else {
     const colon = local.lastIndexOf(":");
-    if (colon === -1) return null;
+    if (colon === -1) {
+      return null;
+    }
     address = local.slice(0, colon);
     port = Number.parseInt(local.slice(colon + 1), 10);
   }
-  if (!Number.isFinite(port) || port <= 0 || port > 65535) return null;
+  if (!Number.isFinite(port) || port <= 0 || port > 65535) {
+    return null;
+  }
   return { address, port };
 }
 
@@ -95,16 +105,30 @@ export function parseNetstat(text: string): NetstatRow[] {
   const rows: NetstatRow[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    if (!line.toUpperCase().startsWith("TCP")) continue;
+    if (!line.toUpperCase().startsWith("TCP")) {
+      continue;
+    }
     const parts = line.split(/\s+/);
     // 期望：["TCP", "127.0.0.1:5576", "0.0.0.0:0", "LISTENING", "64076"]
-    if (parts.length < 5) continue;
-    if (parts[3].toUpperCase() !== "LISTENING") continue;
+    if (parts.length < 5) {
+      continue;
+    }
+    if (parts[3].toUpperCase() !== "LISTENING") {
+      continue;
+    }
     const endpoint = parseLocalEndpoint(parts[1]);
-    if (!endpoint) continue;
+    if (!endpoint) {
+      continue;
+    }
     const pid = Number.parseInt(parts[4], 10);
-    if (!Number.isFinite(pid) || pid <= 0) continue;
-    rows.push({ localAddress: endpoint.address, localPort: endpoint.port, pid });
+    if (!Number.isFinite(pid) || pid <= 0) {
+      continue;
+    }
+    rows.push({
+      localAddress: endpoint.address,
+      localPort: endpoint.port,
+      pid,
+    });
   }
   return rows;
 }
@@ -158,7 +182,9 @@ async function spawnCapture(
   } catch {
     return { stdout: "", exitCode: -1 };
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -170,10 +196,14 @@ function parseTaskListPidMap(out: string): Map<number, string> {
   const map = new Map<number, string>();
   for (const raw of out.split(/\r?\n/)) {
     const line = raw.trim();
-    if (!line) continue;
+    if (!line) {
+      continue;
+    }
     // "kilo.exe","64076","Console","1","12,345 K"
     const m = /^"?([^",]+)"?\s*,\s*"?(\d+)"?/.exec(line);
-    if (m) map.set(Number.parseInt(m[2], 10), m[1].trim());
+    if (m) {
+      map.set(Number.parseInt(m[2], 10), m[1].trim());
+    }
   }
   return map;
 }
@@ -185,7 +215,9 @@ function parseTaskListPidMap(out: string): Map<number, string> {
  * 仅对筛出的少量 kilo 进程做 best-effort `serve` 命令行校验。
  */
 export async function discoverKiloServes(): Promise<KiloServe[]> {
-  if (process.platform !== "win32") return [];
+  if (process.platform !== "win32") {
+    return [];
+  }
   const [netstat, tasklist] = await Promise.all([
     spawnCapture(["netstat", "-ano", "-p", "tcp"]),
     spawnCapture(["tasklist", "/fo", "csv", "/nh"]),
@@ -198,9 +230,13 @@ export async function discoverKiloServes(): Promise<KiloServe[]> {
   const candidates: KiloServe[] = [];
   const seenPids = new Set<number>();
   for (const row of loopback) {
-    if (seenPids.has(row.pid)) continue; // 同一进程多端口只记一次
+    if (seenPids.has(row.pid)) {
+      continue; // 同一进程多端口只记一次
+    }
     const exe = pidToExe.get(row.pid) ?? "";
-    if (!/kilo(\.exe)?$/i.test(exe)) continue;
+    if (!/kilo(\.exe)?$/i.test(exe)) {
+      continue;
+    }
     seenPids.add(row.pid);
     candidates.push({ pid: row.pid, port: row.localPort, exe });
   }
@@ -217,7 +253,9 @@ export async function discoverKiloServes(): Promise<KiloServe[]> {
       "CommandLine",
       "/value",
     ]);
-    if (stdout && !/serve/i.test(stdout)) continue;
+    if (stdout && !/serve/i.test(stdout)) {
+      continue;
+    }
     serves.push(candidate);
   }
   return serves;
@@ -244,7 +282,9 @@ async function readKiloPassword(pid: number): Promise<string | null> {
   }
   for (const line of stdout.split(/\r?\n/)) {
     const m = /^KILO_SERVER_PASSWORD=(.*)$/.exec(line.trim());
-    if (m) return m[1];
+    if (m) {
+      return m[1];
+    }
   }
   return null;
 }
@@ -272,12 +312,18 @@ export interface AdoptionResult {
  * 这是「采纳前验证」的关键：serve 重启会轮转 ephemeral 密码，
  * 直接信任缓存/读出的密码会导致后续 auth_required（这正是之前 auth flip 的根因）。
  */
-async function probePasswordWorks(endpoint: string, password: string): Promise<boolean> {
+async function probePasswordWorks(
+  endpoint: string,
+  password: string,
+): Promise<boolean> {
   try {
     const url = `${endpoint.replace(/\/$/, "")}${
       KILO_HTTP_PREFIX_CANDIDATES[0]
     }${KILO_HTTP_ENDPOINTS.globalHealth}`;
-    const res = await safeGet(url, kiloBasicAuth(password, KILO_DEFAULT_USERNAME));
+    const res = await safeGet(
+      url,
+      kiloBasicAuth(password, KILO_DEFAULT_USERNAME),
+    );
     return res.status === 200;
   } catch {
     return false;
@@ -300,26 +346,41 @@ export async function adoptRunningKiloServes(
   force = false,
 ): Promise<AdoptionResult> {
   if (process.platform !== "win32") {
-    return { adopted: false, reason: "仅 Windows 支持读取其它进程环境块（Linux 走 /proc，macOS 走 sysctl）" };
+    return {
+      adopted: false,
+      reason:
+        "仅 Windows 支持读取其它进程环境块（Linux 走 /proc，macOS 走 sysctl）",
+    };
   }
   let serves: KiloServe[];
   try {
     serves = await discoverKiloServes();
   } catch (error) {
-    console.warn(`[kilo-discovery] 发现 Kilo serve 失败（已忽略）：${redact(String(error))}`);
+    console.warn(
+      `[kilo-discovery] 发现 Kilo serve 失败（已忽略）：${redact(String(error))}`,
+    );
     return { adopted: false, reason: `发现失败：${redact(String(error))}` };
   }
   if (serves.length === 0) {
-    return { adopted: false, reason: "未发现 loopback 上由 kilo 持有的 LISTENING 端口" };
+    return {
+      adopted: false,
+      reason: "未发现 loopback 上由 kilo 持有的 LISTENING 端口",
+    };
   }
 
   // 已配置且当前凭证仍对 live serve 有效 → 跳过，避免覆盖用户/历史配置。
   // 凭证失效（serve 重启导致 ephemeral 密码轮转）则落到下方重新采纳。
   const cached = getCachedConfig("kilo");
   if (!force && cached.password && cached.endpoint) {
-    const stillValid = await probePasswordWorks(cached.endpoint, cached.password);
+    const stillValid = await probePasswordWorks(
+      cached.endpoint,
+      cached.password,
+    );
     if (stillValid) {
-      return { adopted: false, reason: "kilo 已配置且凭证仍有效，跳过自动采纳（避免覆盖）" };
+      return {
+        adopted: false,
+        reason: "kilo 已配置且凭证仍有效，跳过自动采纳（避免覆盖）",
+      };
     }
     console.info(
       "[kilo-discovery] 已缓存凭证对 live serve 失效（可能 serve 重启导致 ephemeral 密码轮转），重新采纳",
@@ -366,7 +427,8 @@ export async function adoptRunningKiloServes(
       adopted: true,
       pid: s.pid,
       port: s.port,
-      reason: "已采纳 Kilo serve 并刷新 Kilo HTTP 分支（多 serve 采纳为后续工作）",
+      reason:
+        "已采纳 Kilo serve 并刷新 Kilo HTTP 分支（多 serve 采纳为后续工作）",
     };
   }
   return { adopted: false, reason: lastReason };
