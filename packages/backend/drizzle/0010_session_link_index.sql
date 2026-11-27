@@ -1,0 +1,1 @@
+CREATE INDEX `idx_external_sessions_linked_task_id` ON `external_sessions` (`linked_task_id`);

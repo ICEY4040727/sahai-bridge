@@ -210,6 +210,8 @@ export const externalSessions = sqliteTable(
     ),
     index("idx_external_sessions_source").on(table.source),
     index("idx_external_sessions_state").on(table.normalizedState),
+    // 002-session-board-bridge：按 linked_task_id 反查会话（T005，非唯一弱引用索引）
+    index("idx_external_sessions_linked_task_id").on(table.linkedTaskId),
   ],
 );
 

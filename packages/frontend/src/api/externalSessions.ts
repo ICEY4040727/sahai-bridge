@@ -10,16 +10,19 @@ import {
   type CreateActionInput,
   Diagnostics,
   HealthSnapshot,
+  type LinkSessionTaskInput,
+  LinkSessionTaskResponse,
   type LiveSessionEvent,
   ProbeResponse,
   parseLiveSessionEvent,
-  SessionDetailResponse,
+  SessionDetailWithLink,
   SessionsSnapshot,
   StopWatchingResponse,
   TranscriptResponse,
+  UnlinkSessionTaskResponse,
   type UpdateConfigInput,
 } from "shared";
-import { API_BASE_URL, apiPost, apiPut, fetcher } from "./client";
+import { API_BASE_URL, apiDelete, apiPost, apiPut, fetcher } from "./client";
 
 export type { LiveSessionEvent };
 export { parseLiveSessionEvent };
@@ -73,10 +76,30 @@ export async function getLiveSessionDiagnostics(): Promise<Diagnostics> {
   return Diagnostics.parse(await fetcher(`${BASE}/diagnostics`));
 }
 
+/** 002：详情改为 SessionDetailWithLink（附加 linkedTask，可为 null） */
 export async function getLiveSessionDetail(
   id: string,
-): Promise<SessionDetailResponse> {
-  return SessionDetailResponse.parse(await fetcher(`${BASE}/${id}`));
+): Promise<SessionDetailWithLink> {
+  return SessionDetailWithLink.parse(await fetcher(`${BASE}/${id}`));
+}
+
+/** 002：人工关联会话到任务；409 时 ApiError.details.reason 区分冲突原因 */
+export async function linkSessionTask(
+  id: string,
+  input: LinkSessionTaskInput,
+): Promise<LinkSessionTaskResponse> {
+  return LinkSessionTaskResponse.parse(
+    await apiPost(`${BASE}/${id}/link`, input),
+  );
+}
+
+/** 002：幂等解除人工关联 */
+export async function unlinkSessionTask(
+  id: string,
+): Promise<UnlinkSessionTaskResponse> {
+  return UnlinkSessionTaskResponse.parse(
+    await apiDelete<unknown>(`${BASE}/${id}/link`),
+  );
 }
 
 export async function getLiveSessionTranscript(

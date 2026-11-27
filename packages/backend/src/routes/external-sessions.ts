@@ -10,12 +10,14 @@ import {
   type CreateActionInput,
   CreateActionInput as CreateActionInputSchema,
   type Diagnostics,
+  LinkSessionTaskInput as LinkSessionTaskInputSchema,
   type LiveSessionEvent,
   type UpdateConfigInput,
   UpdateConfigInput as UpdateConfigInputSchema,
 } from "../../../shared/index.js";
 import {
   badRequest,
+  conflict,
   createErrorResponse,
   internalError,
   notFound,
@@ -50,6 +52,12 @@ import {
 } from "../live-sessions/secrets";
 import { liveSessionStore } from "../live-sessions/store";
 import { jsonlTailService } from "../live-sessions/transcript";
+import {
+  findLinkableTask,
+  getLinkedTaskForSession,
+  linkSessionToTask,
+  unlinkSessionFromTask,
+} from "../services/session-links";
 
 const app = new Hono();
 
@@ -254,7 +262,82 @@ app.post("/:id/stop-watching", (c) => {
   return c.json(result);
 });
 
-/** GET /:id — 详情；events 为元信息事件 */
+/** POST /:id/link — 人工关联（002）；必须注册在 GET /:id 之前 */
+app.post("/:id/link", async (c) => {
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => null);
+  const parsed = LinkSessionTaskInputSchema.safeParse(body);
+  if (!parsed.success) {
+    return badRequest(c, "Invalid link payload", {
+      issues: parsed.error.issues.map((issue) => issue.message),
+    });
+  }
+
+  const session = await liveSessionStore.get(id);
+  if (!session) {
+    return notFound(c, "External session");
+  }
+
+  const task = await findLinkableTask(parsed.data.taskId);
+  if (!task) {
+    return notFound(c, "Task");
+  }
+
+  try {
+    const outcome = await linkSessionToTask(
+      session,
+      {
+        id: task.id,
+        title: task.title,
+        status: task.status,
+        repositoryId: task.repositoryId,
+        repositoryName: task.repositoryName,
+      },
+      task.repositoryPath,
+    );
+    if (outcome.ok) {
+      return c.json({ sessionId: session.id, linkedTask: outcome.linkedTask });
+    }
+    // 事务内复核发现的删除竞态：语义上等同预检 404
+    if (outcome.error.reason === "TASK_NOT_FOUND") {
+      return notFound(c, "Task");
+    }
+    if (outcome.error.reason === "SESSION_NOT_FOUND") {
+      return notFound(c, "External session");
+    }
+    if (outcome.error.reason === "REPOSITORY_MISMATCH") {
+      return conflict(c, "Session and task are not in the same repository", {
+        reason: "REPOSITORY_MISMATCH",
+        sessionRoot: outcome.error.sessionRoot,
+        taskRoot: outcome.error.taskRoot,
+      });
+    }
+    return conflict(c, "Session is already linked to another task", {
+      reason: "ALREADY_LINKED",
+      existingTaskId: outcome.error.existingTaskId,
+    });
+  } catch (error) {
+    return internalError(c, redact(String(error)));
+  }
+});
+
+/** DELETE /:id/link — 幂等解除（002）；必须注册在 GET /:id 之前 */
+app.delete("/:id/link", async (c) => {
+  const id = c.req.param("id");
+  const session = await liveSessionStore.get(id);
+  if (!session) {
+    return notFound(c, "External session");
+  }
+
+  try {
+    const result = await unlinkSessionFromTask(session);
+    return c.json({ sessionId: session.id, unlinked: result.unlinked });
+  } catch (error) {
+    return internalError(c, redact(String(error)));
+  }
+});
+
+/** GET /:id — 详情；events 为元信息事件；attached linkedTask（002） */
 app.get("/:id", async (c) => {
   const id = c.req.param("id");
   const session = await liveSessionStore.get(id);
@@ -263,7 +346,14 @@ app.get("/:id", async (c) => {
   }
   const events = await liveSessionStore.listEvents(id);
   const messages = await liveSessionStore.listMessages(id);
-  return c.json({ session, events, messages });
+  let linkedTask: Awaited<ReturnType<typeof getLinkedTaskForSession>> | null =
+    null;
+  try {
+    linkedTask = await getLinkedTaskForSession(session);
+  } catch (error) {
+    return internalError(c, redact(String(error)));
+  }
+  return c.json({ session, events, messages, linkedTask });
 });
 
 export default app;

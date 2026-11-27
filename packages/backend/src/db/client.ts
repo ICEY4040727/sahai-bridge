@@ -79,3 +79,48 @@ export function runMigrations(): void {
 export function closeConnection(): void {
   sqlite.close();
 }
+
+/**
+ * D4 显式同步事务：BEGIN IMMEDIATE / COMMIT / ROLLBACK。
+ *
+ * drizzle 0.44 + bun:sqlite 的 `db.transaction(async cb)` 在回调抛异常时不会回滚
+ * （已由 T004 探针证实：写入落库、零原子性）。本会话内任何需要多语句原子性的
+ * 路径（删除清理、关联复核等）必须使用显式 BEGIN IMMEDIATE / COMMIT / ROLLBACK。
+ *
+ * 事务体必须**完全同步**：全局只有一条 `bun:sqlite` 连接，回调里任何 `await`
+ * 都会让出微任务——其他请求的语句会加入本事务，或在 BEGIN 与 COMMIT 之间再发
+ * 一条 BEGIN IMMEDIATE（"cannot start a transaction within a transaction"）。
+ * 因此：
+ * - 回调内只用 drizzle 的 `.get() / .all() / .run()`（bun:sqlite 为同步驱动）；
+ * - 返回 thenable 视为编程错误：先 ROLLBACK 再抛 TypeError，绝不把未提交事务
+ *   留在共享连接上（异步回调在让出后继续执行的语句会落到事务外，故必须立即
+ *   以显式错误暴露，而不是静默半完成）。
+ *
+ * 回调内使用传入的 `tx`（即全局同一 drizzle 实例）：其语句经同一底层连接执行，
+ * 自动加入当前事务。异常时 ROLLBACK 后原样重抛，绝不吞错。
+ */
+export function withExplicitTransaction<T>(fn: (tx: typeof db) => T): T {
+  sqlite.run("BEGIN IMMEDIATE");
+  try {
+    const result = fn(db);
+    const isThenable =
+      result !== null &&
+      result !== undefined &&
+      (typeof result === "object" || typeof result === "function") &&
+      typeof (result as { then?: unknown }).then === "function";
+    if (isThenable) {
+      throw new TypeError(
+        "withExplicitTransaction: callback must be synchronous (D4)",
+      );
+    }
+    sqlite.run("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      sqlite.run("ROLLBACK");
+    } catch {
+      // 回调内部越权结束后台事务等罕见情况：保留原始错误，回滚失败不再掩盖
+    }
+    throw error;
+  }
+}

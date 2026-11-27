@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5a5a2c8f-6832-45bb-8027-fc8117152828",
-  "prevId": "75717c1b-74da-4b0e-8dab-6a89bc7984cf",
+  "id": "a87ec63f-2b91-4d3a-9e4c-6f1a7b8c9d0e",
+  "prevId": "5a5a2c8f-6832-45bb-8027-fc8117152828",
   "tables": {
     "epic_logs": {
       "name": "epic_logs",

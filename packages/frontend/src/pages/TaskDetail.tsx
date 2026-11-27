@@ -40,6 +40,7 @@ import {
 import { API_BASE_URL } from "../api/client";
 import { getSettings } from "../api/settings";
 import { DiffView } from "../components";
+import { LinkedSessionsPanel } from "../components/linked-sessions";
 import { LoadingAnimation } from "../components/loading-animations";
 import {
   AlertDialog,
@@ -79,6 +80,7 @@ import {
 } from "../components/ui/tabs";
 import { Textarea } from "../components/ui/textarea";
 import { useTaskMessagesStream, useTaskWithRealtimeLogs } from "../hooks";
+import { useSessionLinks } from "../hooks/useSessionLinks";
 import { cn } from "../lib/utils";
 
 export function TaskDetail() {
@@ -253,6 +255,29 @@ function TaskDetailContent({ taskId }: { taskId: string }) {
     setEditError(null);
   };
 
+  // 002：任务详情关联会话面板（manual 可解除；inferred 只标注）
+  const { unlink } = useSessionLinks();
+  const [unlinkingSession, setUnlinkingSession] = useState(false);
+  const [unlinkError, setUnlinkError] = useState<string | null>(null);
+  const linkedSessions = task.linkedSessions ?? [];
+  const handleUnlinkSession = useCallback(
+    async (sessionId: string) => {
+      setUnlinkingSession(true);
+      setUnlinkError(null);
+      try {
+        await unlink(sessionId);
+        mutateTask();
+      } catch (e) {
+        setUnlinkError(
+          e instanceof Error ? e.message : "Failed to unlink session",
+        );
+      } finally {
+        setUnlinkingSession(false);
+      }
+    },
+    [unlink, mutateTask],
+  );
+
   return (
     <div className="space-y-6">
       <div>
@@ -280,6 +305,24 @@ function TaskDetailContent({ taskId }: { taskId: string }) {
           onOpenWorktreeTerminal={() => handleWorktreeAction("terminal")}
           worktreeActionLoading={worktreeActionLoading}
         />
+
+        {/* 002：关联会话面板（默认响应不含 linkedSessions，需 includeSessions=true） */}
+        <div className="mt-4 rounded-md border border-gray-200 bg-white p-3">
+          <p className="mb-2 text-xs font-medium text-gray-600">关联会话</p>
+          {unlinkError && (
+            <p className="mb-2 text-xs text-red-600" role="alert">
+              {unlinkError}
+            </p>
+          )}
+          <LinkedSessionsPanel
+            sessions={linkedSessions}
+            unlinking={unlinkingSession}
+            onUnlink={handleUnlinkSession}
+            onNavigateToSession={(sessionId) =>
+              navigate(`/sessions?session=${sessionId}`)
+            }
+          />
+        </div>
       </div>
 
       {actionError && (

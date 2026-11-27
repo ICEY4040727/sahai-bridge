@@ -7,10 +7,11 @@ import {
   type OnboardRepositoryResponse,
   OnboardRepositoryResponse as OnboardRepositoryResponseSchema,
 } from "../../../shared/index.js";
-import { db } from "../db/client";
-import { repositories } from "../db/schema";
+import { db, withExplicitTransaction } from "../db/client";
+import { repositories, tasks } from "../db/schema";
 import { notFound } from "../lib/errors";
 import { openInFileExplorer, openInTerminal } from "../lib/shell";
+import { liveSessionStore } from "../live-sessions/store";
 import {
   convertToGitHubUrl,
   GitError,
@@ -240,6 +241,10 @@ app.put("/:id", async (c) => {
 });
 
 // DELETE /v1/repositories/:id - Delete a repository
+//
+// 002：同一事务内先取该仓库任务 ID、清空 external_sessions.linked_task_id，
+// 再删除仓库（任务由既有 FK ON DELETE CASCADE 删除），保证零悬空。
+// 事务采用 D4 显式 BEGIN IMMEDIATE 方案（drizzle async transaction 不回滚）。
 app.delete("/:id", async (c) => {
   const id = c.req.param("id");
 
@@ -252,8 +257,19 @@ app.delete("/:id", async (c) => {
     return notFound(c, "Repository");
   }
 
-  await db.delete(repositories).where(eq(repositories.id, id));
-
+  // D4：事务体必须完全同步——取任务 ID、清弱引用、删仓库三步之间不让出事件循环。
+  withExplicitTransaction((tx) => {
+    const repoTaskIds = tx
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(eq(tasks.repositoryId, id))
+      .all();
+    liveSessionStore.clearLinksForTaskIdsSync(
+      tx,
+      repoTaskIds.map((row) => row.id),
+    );
+    tx.delete(repositories).where(eq(repositories.id, id)).run();
+  });
   return c.json({ message: "Repository deleted" });
 });
 

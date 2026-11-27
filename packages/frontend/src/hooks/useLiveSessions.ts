@@ -128,7 +128,7 @@ export function useLiveSessions() {
   const handleSessionPatch = useCallback(
     (raw: string) => {
       const event = parseLiveSessionEvent(raw);
-      if (!event || event.type !== "session-patch") {
+      if (event?.type !== "session-patch") {
         return;
       }
       const session = event.session;
@@ -144,7 +144,7 @@ export function useLiveSessions() {
   const handleActionResult = useCallback(
     (raw: string) => {
       const event = parseLiveSessionEvent(raw);
-      if (!event || event.type !== "action-result") {
+      if (event?.type !== "action-result") {
         return;
       }
       setReceipts((prev) => mergeReceipt(prev, event.message));
@@ -155,7 +155,7 @@ export function useLiveSessions() {
   const handleHealth = useCallback(
     (raw: string) => {
       const event = parseLiveSessionEvent(raw);
-      if (!event || event.type !== "health-update") {
+      if (event?.type !== "health-update") {
         return;
       }
       setHealth((prev) => {
@@ -172,7 +172,7 @@ export function useLiveSessions() {
   const handleFragment = useCallback(
     (raw: string) => {
       const event = parseLiveSessionEvent(raw);
-      if (!event || event.type !== "event-fragment") {
+      if (event?.type !== "event-fragment") {
         return;
       }
       const fragment = event.event;
@@ -196,7 +196,7 @@ export function useLiveSessions() {
   const handleSync = useCallback(
     (raw: string) => {
       const event = parseLiveSessionEvent(raw);
-      if (!event || event.type !== "sync-status") {
+      if (event?.type !== "sync-status") {
         return;
       }
       setSync({

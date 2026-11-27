@@ -2,7 +2,7 @@
   "version": "6",
   "dialect": "sqlite",
   "id": "c3d4e5f6-1a2b-4c3d-8e4f-9a0b1c2d3e4f",
-  "prevId": "5a5a2c8f-6832-45bb-8027-fc8117152828",
+  "prevId": "a87ec63f-2b91-4d3a-9e4c-6f1a7b8c9d0e",
   "tables": {
     "epic_logs": {
       "name": "epic_logs",

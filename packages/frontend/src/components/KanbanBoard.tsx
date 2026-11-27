@@ -10,6 +10,7 @@ import {
 import { useState } from "react";
 import type { Status, Task } from "shared";
 import { updateTaskStatus } from "../api";
+import { LinkedSessionPulseProvider } from "../hooks/useLinkedSessionPulse";
 import { DroppableColumn } from "./DroppableColumn";
 import { DraggableTaskCard, TaskCard } from "./TaskCard";
 
@@ -101,32 +102,35 @@ export function KanbanBoard({ tasks, onTaskUpdate }: KanbanBoardProps) {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {COLUMNS.map((column) => (
-          <DroppableColumn
-            key={column.status}
-            status={column.status}
-            label={column.label}
-            isValidDrop={
-              activeTask
-                ? canTransition(activeTask.status, column.status)
-                : false
-            }
-            isActive={!!activeTask}
-          >
-            {tasksByStatus(column.status).map((task) => (
-              <DraggableTaskCard
-                key={task.id}
-                task={task}
-                onTaskUpdate={onTaskUpdate}
-              />
-            ))}
-          </DroppableColumn>
-        ))}
-      </div>
-      <DragOverlay>
-        {activeTask ? <TaskCard task={activeTask} isDragging /> : null}
-      </DragOverlay>
+      {/* 002 T023：单条 session-patch SSE；徽章读取合并值，无 provider 退回静态 */}
+      <LinkedSessionPulseProvider tasks={tasks}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {COLUMNS.map((column) => (
+            <DroppableColumn
+              key={column.status}
+              status={column.status}
+              label={column.label}
+              isValidDrop={
+                activeTask
+                  ? canTransition(activeTask.status, column.status)
+                  : false
+              }
+              isActive={!!activeTask}
+            >
+              {tasksByStatus(column.status).map((task) => (
+                <DraggableTaskCard
+                  key={task.id}
+                  task={task}
+                  onTaskUpdate={onTaskUpdate}
+                />
+              ))}
+            </DroppableColumn>
+          ))}
+        </div>
+        <DragOverlay>
+          {activeTask ? <TaskCard task={activeTask} isDragging /> : null}
+        </DragOverlay>
+      </LinkedSessionPulseProvider>
     </DndContext>
   );
 }

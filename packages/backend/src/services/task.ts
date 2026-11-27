@@ -1,7 +1,8 @@
 import { tmpdir } from "node:os";
 import { asc, eq } from "drizzle-orm";
+import type { LinkedSessionSummary } from "../../../shared/index.js";
 import { isExecutorEnabled } from "../config/agent";
-import { db } from "../db/client";
+import { db, withExplicitTransaction } from "../db/client";
 import {
   epics,
   executionLogs,
@@ -16,8 +17,10 @@ import { GeminiExecutor } from "../executors/gemini";
 import type { Executor } from "../executors/interface";
 import { showTaskCompletedNotification } from "../lib/notification";
 import { playSuccessSound } from "../lib/sound";
+import { liveSessionStore } from "../live-sessions/store";
 import { createBranch, deleteBranch } from "./git";
 import { copyFilesToWorktree, runLifecycleScript } from "./lifecycle";
+import { listLinkedSessionsForTaskIds } from "./session-links";
 import { createWorktree, deleteWorktree } from "./worktree";
 
 // ============================================================================
@@ -459,18 +462,55 @@ export async function createTask(
 }
 
 /**
+ * 002-session-board-bridge：查询期可选附加 `linkedSessions`。
+ * 仅 includeSessions=true 时任务对象才带该键；默认响应形状与 001 基线一致。
+ */
+export interface TaskQueryOptions {
+  includeSessions?: boolean;
+}
+
+/** 开启 includeSessions 时的返回形状 */
+export type TaskWithLinkedSessions<T> = T & {
+  linkedSessions: LinkedSessionSummary[];
+};
+
+/** 为任务行批量附加 linkedSessions（单次调用，≤2 查询，不逐任务循环查询） */
+async function attachLinkedSessions<
+  T extends { id: string; sessionId: string | null },
+>(rows: T[], includeSessions: boolean): Promise<TaskWithLinkedSessions<T>[]> {
+  if (!includeSessions || rows.length === 0) {
+    return rows as TaskWithLinkedSessions<T>[];
+  }
+  const map = await listLinkedSessionsForTaskIds(rows);
+  return rows.map((row) => ({
+    ...row,
+    linkedSessions: map[row.id] ?? [],
+  }));
+}
+
+/**
  * Get a task by ID
  */
 export async function getTaskById(
   taskId: string,
-): Promise<ServiceResult<TaskWithExecutingStatus>> {
+  options: TaskQueryOptions = {},
+): Promise<ServiceResult<TaskWithLinkedSessions<TaskWithExecutingStatus>>> {
   const result = await db.select().from(tasks).where(eq(tasks.id, taskId));
 
   if (result.length === 0) {
     return { error: { type: "NOT_FOUND", message: "Task not found" } };
   }
 
-  return { data: withExecutingStatus(result[0]) as TaskWithExecutingStatus };
+  const [withSessions] = await attachLinkedSessions(
+    [result[0]],
+    options.includeSessions === true,
+  );
+
+  return {
+    data: withExecutingStatus(
+      withSessions,
+    ) as TaskWithLinkedSessions<TaskWithExecutingStatus>,
+  };
 }
 
 export type TaskWithEpicTitle = TaskWithExecutingStatus & {
@@ -482,7 +522,8 @@ export type TaskWithEpicTitle = TaskWithExecutingStatus & {
  */
 export async function getTasksByRepositoryId(
   repositoryId: string,
-): Promise<ServiceResult<TaskWithEpicTitle[]>> {
+  options: TaskQueryOptions = {},
+): Promise<ServiceResult<TaskWithLinkedSessions<TaskWithEpicTitle>[]>> {
   const repoResult = await db
     .select()
     .from(repositories)
@@ -515,12 +556,17 @@ export async function getTasksByRepositoryId(
     .leftJoin(epics, eq(tasks.epicId, epics.id))
     .where(eq(tasks.repositoryId, repositoryId));
 
-  const tasksWithStatus = result.map((task) => ({
-    ...task,
-    isExecuting: activeExecutors.has(task.id),
-  }));
+  const tasksWithStatus = await attachLinkedSessions(
+    result.map((task) => ({
+      ...task,
+      isExecuting: activeExecutors.has(task.id),
+    })),
+    options.includeSessions === true,
+  );
 
-  return { data: tasksWithStatus as TaskWithEpicTitle[] };
+  return {
+    data: tasksWithStatus as TaskWithLinkedSessions<TaskWithEpicTitle>[],
+  };
 }
 
 export type TaskWithRepository = TaskWithExecutingStatus & {
@@ -531,9 +577,9 @@ export type TaskWithRepository = TaskWithExecutingStatus & {
 /**
  * Get all tasks across all repositories
  */
-export async function getAllTasks(): Promise<
-  ServiceResult<TaskWithRepository[]>
-> {
+export async function getAllTasks(
+  options: TaskQueryOptions = {},
+): Promise<ServiceResult<TaskWithLinkedSessions<TaskWithRepository>[]>> {
   const result = await db
     .select({
       id: tasks.id,
@@ -558,12 +604,17 @@ export async function getAllTasks(): Promise<
     .innerJoin(repositories, eq(tasks.repositoryId, repositories.id))
     .leftJoin(epics, eq(tasks.epicId, epics.id));
 
-  const tasksWithStatus = result.map((task) => ({
-    ...task,
-    isExecuting: activeExecutors.has(task.id),
-  }));
+  const tasksWithStatus = await attachLinkedSessions(
+    result.map((task) => ({
+      ...task,
+      isExecuting: activeExecutors.has(task.id),
+    })),
+    options.includeSessions === true,
+  );
 
-  return { data: tasksWithStatus as TaskWithRepository[] };
+  return {
+    data: tasksWithStatus as TaskWithLinkedSessions<TaskWithRepository>[],
+  };
 }
 
 /**
@@ -625,6 +676,9 @@ export async function updateTask(
 
 /**
  * Delete a task
+ *
+ * 002：删除前在同一事务内清空 external_sessions.linked_task_id（弱引用无 FK，
+ * 不会级联），保证删除后零悬空。事务采用 D4 显式 BEGIN IMMEDIATE 方案。
  */
 export async function deleteTask(
   taskId: string,
@@ -637,7 +691,11 @@ export async function deleteTask(
   }
 
   const repositoryId = existing[0].repositoryId;
-  await db.delete(tasks).where(eq(tasks.id, taskId));
+  // D4：事务体必须完全同步——先清弱引用，再删任务，中间不让出事件循环。
+  withExplicitTransaction((tx) => {
+    liveSessionStore.clearLinksForTaskIdsSync(tx, [taskId]);
+    tx.delete(tasks).where(eq(tasks.id, taskId)).run();
+  });
 
   eventHandler?.onTaskEvent?.(repositoryId, {
     type: "task-deleted",

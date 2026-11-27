@@ -399,3 +399,25 @@ export function buildEventDedupeKey(
 ): string {
   return `${source}:${sessionId}:${id}:${parentId ?? ""}`;
 }
+
+// ---------------------------------------------------------------------------
+// 002-session-board-bridge：会话—任务关联契约（仅依赖 zod，禁止 import ./index）
+// ---------------------------------------------------------------------------
+
+/** 关系来源：人工写入 vs 读取期精确推断 */
+export const LinkOrigin = z.enum(["manual", "inferred"]);
+export type LinkOrigin = z.infer<typeof LinkOrigin>;
+
+/** 面向任务载荷的会话摘要白名单；严禁加入 cwd/endpoint/pid/capabilities/transcript/凭据 */
+export const LinkedSessionSummary = z.object({
+  id: z.string(),
+  source: SessionSource,
+  externalSessionId: z.string(),
+  title: z.string().nullable().optional(),
+  normalizedState: NormalizedState,
+  isStale: z.boolean(),
+  isHostInteractive: z.boolean(),
+  lastSeenAt: z.coerce.date(),
+  linkOrigin: LinkOrigin,
+});
+export type LinkedSessionSummary = z.infer<typeof LinkedSessionSummary>;

@@ -148,21 +148,58 @@ describe("client API", () => {
   });
 
   describe("apiDelete", () => {
-    test("sends DELETE request", async () => {
+    test("sends DELETE request and parses JSON body", async () => {
+      // 002 起 DELETE /link 返回 200 + UnlinkSessionTaskResponse JSON，非 204 空体
+      const mockResponse = { sessionId: "exs_1", unlinked: true };
       globalThis.fetch = mock(() =>
         Promise.resolve({
           ok: true,
+          json: () => Promise.resolve(mockResponse),
         } as Response),
       ) as unknown as typeof fetch;
 
-      await apiDelete("/items/1");
+      const result = await apiDelete<{ sessionId: string; unlinked: boolean }>(
+        "/items/1",
+      );
 
+      expect(result).toEqual(mockResponse);
       expect(globalThis.fetch).toHaveBeenCalledWith(
         "http://localhost:49382/v1/items/1",
         {
           method: "DELETE",
         },
       );
+    });
+
+    test("204 空体：返回 undefined，且不尝试解析 JSON", async () => {
+      // 既有 DELETE 端点（如删除仓库/任务）沿用 204 空体：通用客户端必须容忍
+      const json = mock(() => Promise.reject(new Error("204 has no body")));
+      globalThis.fetch = mock(() =>
+        Promise.resolve({
+          ok: true,
+          status: 204,
+          statusText: "No Content",
+          json,
+        } as unknown as Response),
+      ) as unknown as typeof fetch;
+
+      const result = await apiDelete("/repositories/1");
+
+      expect(result).toBeUndefined();
+      expect(json).not.toHaveBeenCalled();
+    });
+
+    test("205 空体：同样返回 undefined", async () => {
+      globalThis.fetch = mock(() =>
+        Promise.resolve({
+          ok: true,
+          status: 205,
+          statusText: "Reset Content",
+          json: () => Promise.reject(new Error("205 has no body")),
+        } as unknown as Response),
+      ) as unknown as typeof fetch;
+
+      await expect(apiDelete("/items/2")).resolves.toBeUndefined();
     });
 
     test("throws error on failed DELETE request", async () => {

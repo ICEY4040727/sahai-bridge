@@ -23,8 +23,9 @@ export function useRepository(id: string) {
 }
 
 export function useRepositoryTasks(repositoryId: string) {
+  // 002：稳定 SWR key（恒带 includeSessions）
   const { data, mutate } = useSWR(
-    `/repositories/${repositoryId}/tasks`,
+    `/repositories/${repositoryId}/tasks?includeSessions=true`,
     fetcher,
     { suspense: true },
   );

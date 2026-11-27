@@ -21,9 +21,14 @@ import {
 import { type EventHandler, useEventSource } from "./useEventSource";
 
 function useTask(taskId: string) {
-  const { data, mutate } = useSWR(`/tasks/${taskId}`, fetcher, {
-    suspense: true,
-  });
+  // 002：稳定 SWR key（恒带 includeSessions），link/unlink 后 mutate 即可刷新关联
+  const { data, mutate } = useSWR(
+    `/tasks/${taskId}?includeSessions=true`,
+    fetcher,
+    {
+      suspense: true,
+    },
+  );
   return {
     task: Task.parse(data),
     mutate,
@@ -244,7 +249,8 @@ export function useTaskMessagesStream(
 }
 
 export function useAllTasks() {
-  const { data, mutate } = useSWR("/tasks", fetcher, {
+  // 002：稳定 SWR key（恒带 includeSessions）
+  const { data, mutate } = useSWR("/tasks?includeSessions=true", fetcher, {
     suspense: true,
   });
   return {

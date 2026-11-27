@@ -90,6 +90,19 @@ function handleServiceError(
 }
 
 // ============================================================================
+// Helper: includeSessions query parsing (002)
+// ============================================================================
+
+/**
+ * 仅 "true" / "1" 视为开启；其余任何值（false、0、空、任意字符串）一律
+ * 视为未开启且不返回 400（contracts/api-deltas.md §5.1）。
+ */
+function parseIncludeSessions(c: Context): boolean {
+  const raw = c.req.query("includeSessions");
+  return raw === "true" || raw === "1";
+}
+
+// ============================================================================
 // Routes for /v1/repositories/:repositoryId/tasks
 // ============================================================================
 
@@ -98,7 +111,9 @@ export const repositoryTasks = new Hono();
 // GET /v1/repositories/:repositoryId/tasks - List tasks for a repository
 repositoryTasks.get("/:repositoryId/tasks", async (c) => {
   const repositoryId = c.req.param("repositoryId");
-  const result = await getTasksByRepositoryId(repositoryId);
+  const result = await getTasksByRepositoryId(repositoryId, {
+    includeSessions: parseIncludeSessions(c),
+  });
 
   if (result.error) {
     return handleServiceError(c, result.error);
@@ -161,7 +176,9 @@ export const taskById = new Hono();
 
 // GET /v1/tasks - Get all tasks across all repositories
 taskById.get("/", async (c) => {
-  const result = await getAllTasks();
+  const result = await getAllTasks({
+    includeSessions: parseIncludeSessions(c),
+  });
 
   if (result.error) {
     return handleServiceError(c, result.error);
@@ -173,7 +190,9 @@ taskById.get("/", async (c) => {
 // GET /v1/tasks/:id - Get a task by ID
 taskById.get("/:id", async (c) => {
   const id = c.req.param("id");
-  const result = await getTaskById(id);
+  const result = await getTaskById(id, {
+    includeSessions: parseIncludeSessions(c),
+  });
 
   if (result.error) {
     return handleServiceError(c, result.error);

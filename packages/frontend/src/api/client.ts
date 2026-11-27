@@ -93,11 +93,16 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   return handleResponse<T>(response);
 }
 
-export async function apiDelete(path: string): Promise<void> {
+export async function apiDelete<T = unknown>(
+  path: string,
+): Promise<T | undefined> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "DELETE",
   });
-  if (!response.ok) {
-    await handleResponse<void>(response);
+  // 204/205 无响应体：不能按 JSON 解析。契约要求 002 的 unlink 返回 200 JSON，
+  // 但通用客户端须兼容既有的无体 DELETE 端点。
+  if (response.status === 204 || response.status === 205) {
+    return undefined;
   }
+  return handleResponse<T>(response);
 }

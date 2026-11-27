@@ -7,7 +7,22 @@
  *   `content=NULL`，对话正文读取后即时推 SSE、不落库；库里保留控制动作与回执。
  * - `finalizeAction()` 四态定型；`findPendingOlderThan()` 支撑 10s TIMEOUT。
  */
-import { and, asc, desc, eq, lt, notInArray, type SQL } from "drizzle-orm";
+
+/** bun:sqlite 驱动返回 { changes, lastInsertRowid }；drizzle 0.44 builder.run() 类型擦除为 void */
+import type { Changes } from "bun:sqlite";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  type SQL,
+} from "drizzle-orm";
 import {
   type ActionStatus,
   type ActionType,
@@ -23,7 +38,7 @@ import {
   type ReadChannelState,
   type TranscriptMode,
 } from "../../../shared/index.js";
-import { db } from "../db/client";
+import { db, withExplicitTransaction } from "../db/client";
 import {
   externalSessionEvents,
   externalSessionMessages,
@@ -37,6 +52,12 @@ import { getCachedConfig } from "./secrets";
 type SessionRow = typeof externalSessions.$inferSelect;
 type MessageRow = typeof externalSessionMessages.$inferSelect;
 type EventRow = typeof externalSessionEvents.$inferSelect;
+
+/** 条件关联 UPDATE 结果：affected = 命中行数；row 为更新后的会话行（未命中即 null）。 */
+export interface LinkTaskResult {
+  affected: number;
+  row: ExternalSession | null;
+}
 
 export interface ListSessionsOptions {
   /** false 只返回非 stale；未传保持向后兼容返回全部 */
@@ -514,6 +535,135 @@ export class LiveSessionStore {
       .orderBy(desc(externalSessionEvents.createdAt))
       .limit(limit);
     return rows.map(toEventModel);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 002-session-board-bridge（T007）：会话—任务弱关联的查询与写入
+  // 全部为单语句、参数化、经 drizzle 表达式（无字符串拼接），无 returning() 依赖。
+  // ---------------------------------------------------------------------------
+
+  /**
+   * 按 linked_task_id 反查会话（enrichment 人工关联侧）。
+   * `includeStale === false` 时过滤 stale 行；默认返回全部。
+   */
+  async listByLinkedTaskIds(
+    taskIds: string[],
+    opts: { includeStale?: boolean } = {},
+  ): Promise<ExternalSession[]> {
+    if (taskIds.length === 0) {
+      return [];
+    }
+    const filters: SQL[] = [inArray(externalSessions.linkedTaskId, taskIds)];
+    if (opts.includeStale === false) {
+      filters.push(eq(externalSessions.isStale, 0));
+    }
+    const rows = await db
+      .select()
+      .from(externalSessions)
+      .where(and(...filters));
+    return rows.map(toSessionModel);
+  }
+
+  /**
+   * 按 source + externalSessionId 反查（推断侧：claude-code 会话按任务 session_id 精确匹配）。
+   * 默认过滤 stale 行（推断只针对活跃会话）；`includeStale` 覆盖。
+   */
+  async listByExternalSessionIds(
+    source: string,
+    ids: string[],
+    opts: { includeStale?: boolean } = {},
+  ): Promise<ExternalSession[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const filters: SQL[] = [
+      eq(externalSessions.source, source),
+      inArray(externalSessions.externalSessionId, ids),
+    ];
+    if (opts.includeStale !== true) {
+      filters.push(eq(externalSessions.isStale, 0));
+    }
+    const rows = await db
+      .select()
+      .from(externalSessions)
+      .where(and(...filters));
+    return rows.map(toSessionModel);
+  }
+
+  /**
+   * 幂等人工关联的同步内核（供显式事务调用：D4 回调内必须完全同步）。
+   * 条件 `WHERE id = :id AND (linked_task_id IS NULL OR linked_task_id = :taskId)`。
+   * - 同一任务重复 relink → changes=1（幂等 200）；
+   * - 已关联其他任务 → changes=0（调用方据此返回 409 ALREADY_LINKED）；
+   * - 任何情况不删除会话行。返回 .run().changes 与同一事务内读回的会话行。
+   */
+  linkTaskSync(
+    tx: typeof db,
+    sessionId: string,
+    taskId: string,
+  ): LinkTaskResult {
+    // drizzle 0.44 的 builder.run() 类型为 void，但 bun:sqlite 运行时返回
+    // { changes, lastInsertRowid }（T004 探针已证实）。在类型边界显式断言，
+    // 保持 SQL 完全参数化、单语句、无 returning() 依赖。
+    const result = tx
+      .update(externalSessions)
+      .set({ linkedTaskId: taskId })
+      .where(
+        and(
+          eq(externalSessions.id, sessionId),
+          or(
+            isNull(externalSessions.linkedTaskId),
+            eq(externalSessions.linkedTaskId, taskId),
+          ),
+        ),
+      )
+      .run() as unknown as Changes;
+    const row = tx
+      .select()
+      .from(externalSessions)
+      .where(eq(externalSessions.id, sessionId))
+      .get();
+    return {
+      affected: result.changes,
+      row: row ? toSessionModel(row) : null,
+    };
+  }
+
+  /** UPDATE 与读回在同一显式事务内完成，中间不让出事件循环。 */
+  async linkTask(sessionId: string, taskId: string): Promise<LinkTaskResult> {
+    return withExplicitTransaction((tx) =>
+      this.linkTaskSync(tx, sessionId, taskId),
+    );
+  }
+
+  /**
+   * 幂等解除：单条条件 UPDATE 只清空 linked_task_id，不删除会话。
+   * `linked_task_id IS NOT NULL` 让"是否真正解除了关联"由 changes 原子判定，
+   * 避免先读后写之间的竞态。
+   */
+  async unlinkTask(sessionId: string): Promise<{ unlinked: boolean }> {
+    const result = (await db
+      .update(externalSessions)
+      .set({ linkedTaskId: null })
+      .where(
+        and(
+          eq(externalSessions.id, sessionId),
+          isNotNull(externalSessions.linkedTaskId),
+        ),
+      )
+      .run()) as unknown as Changes;
+    return { unlinked: result.changes === 1 };
+  }
+
+  /** 删除清理的同步内核：把指向给定任务 id 的弱引用置空（D4 事务内调用）。 */
+  clearLinksForTaskIdsSync(tx: typeof db, taskIds: string[]): void {
+    if (taskIds.length === 0) {
+      return;
+    }
+    tx.update(externalSessions)
+      .set({ linkedTaskId: null })
+      .where(inArray(externalSessions.linkedTaskId, taskIds))
+      .run();
   }
 
   /** 仅供测试清理新表数据，绝不触碰 tasks 等既有表 */

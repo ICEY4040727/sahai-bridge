@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  LinkedSessionSummary,
+  LinkOrigin,
+  SessionDetailResponse,
+} from "./live-sessions";
 
 // Helper for nullable to optional transformation
 const nullToUndefined = <T>(val: T | null): T | undefined =>
@@ -166,8 +171,45 @@ export const Task = z.object({
     .nullable()
     .transform(nullToUndefined)
     .pipe(z.date().optional()),
+  /** 仅 `includeSessions=true` 时由后端附加；默认响应不含此键 */
+  linkedSessions: z.array(LinkedSessionSummary).optional(),
 });
 export type Task = z.infer<typeof Task>;
+
+/** 会话详情中指向的任务摘要（六字段白名单；linkOrigin 区分人/推断） */
+export const LinkedTaskSummary = z.object({
+  id: z.string(),
+  title: z.string(),
+  status: Status,
+  repositoryId: z.string(),
+  repositoryName: z.string(),
+  linkOrigin: LinkOrigin,
+});
+export type LinkedTaskSummary = z.infer<typeof LinkedTaskSummary>;
+
+export const LinkSessionTaskInput = z.object({
+  taskId: z.string().min(1),
+});
+export type LinkSessionTaskInput = z.infer<typeof LinkSessionTaskInput>;
+
+export const LinkSessionTaskResponse = z.object({
+  sessionId: z.string(),
+  linkedTask: LinkedTaskSummary,
+});
+export type LinkSessionTaskResponse = z.infer<typeof LinkSessionTaskResponse>;
+
+export const UnlinkSessionTaskResponse = z.object({
+  sessionId: z.string(),
+  unlinked: z.boolean(),
+});
+export type UnlinkSessionTaskResponse = z.infer<
+  typeof UnlinkSessionTaskResponse
+>;
+
+export const SessionDetailWithLink = SessionDetailResponse.extend({
+  linkedTask: LinkedTaskSummary.nullable(),
+});
+export type SessionDetailWithLink = z.infer<typeof SessionDetailWithLink>;
 
 // ExecutionLog schema
 export const ExecutionLog = z.object({

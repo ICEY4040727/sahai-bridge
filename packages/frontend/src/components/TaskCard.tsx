@@ -13,11 +13,13 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { Task, TaskWithRepository } from "shared";
 import { deleteTask, finishTask, pauseTask, startTask } from "../api";
 import { usePendingMessageCount } from "../hooks";
+import { useLinkedSessionLive } from "../hooks/useLinkedSessionPulse";
 import { cn } from "../lib/utils";
+import { SessionBadge } from "./linked-sessions/SessionBadge";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
 import {
@@ -181,7 +183,7 @@ export function TaskCard({
               </span>
             </span>
           </div>
-          {/* Row 2: Executor, QueueCount */}
+          {/* Row 2: Executor, QueueCount, Linked session badge (002) */}
           <div className="flex items-center gap-2 flex-wrap">
             <span className="bg-gray-100 px-1.5 py-0.5 rounded">
               {task.executor}
@@ -189,6 +191,7 @@ export function TaskCard({
             {(task.status === "InProgress" || task.status === "InReview") && (
               <MessageQueueIndicator taskId={task.id} />
             )}
+            <LinkedSessionBadge task={task} />
           </div>
           {/* Row 3: Epic name */}
           {task.epicId && task.epicTitle && (
@@ -224,6 +227,38 @@ function MessageQueueIndicator({ taskId }: { taskId: string }) {
     >
       <MessageSquare className="h-3 w-3" />
       {count}
+    </span>
+  );
+}
+
+/**
+ * 002 T019：看板会话徽章。无关联不渲染；显示排序后首会话 + 总数；
+ * 点击深链 /sessions?session=<id>，同时阻止 pointerdown / click 冒泡（D11），
+ * 避免触发 DraggableTaskCard 的 dnd-kit listeners。
+ */
+function LinkedSessionBadge({ task }: { task: Task | TaskWithRepository }) {
+  const navigate = useNavigate();
+  const sessions = task.linkedSessions ?? [];
+  const primary = useLinkedSessionLive(sessions[0] ?? null);
+
+  if (!primary) {
+    return null;
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1">
+      <SessionBadge
+        session={primary}
+        onClick={(sessionId) => navigate(`/sessions?session=${sessionId}`)}
+      />
+      {sessions.length > 1 && (
+        <span
+          className="rounded bg-gray-100 px-1 py-0.5 text-[10px] text-gray-500"
+          title={`共 ${sessions.length} 个关联会话`}
+        >
+          {sessions.length}
+        </span>
+      )}
     </span>
   );
 }
