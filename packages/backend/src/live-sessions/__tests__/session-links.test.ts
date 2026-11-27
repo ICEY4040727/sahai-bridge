@@ -44,6 +44,7 @@ import {
   toLinkedSessionSummary,
   unlinkSessionFromTask,
 } from "../../services/session-links";
+import { getTasksByRepositoryId } from "../../services/task";
 import type { DiscoveredSession } from "../adapters/types";
 import { liveSessionStore } from "../store";
 
@@ -675,6 +676,73 @@ describe("T009 仓库一致性三态 + link/unlink + 白名单", () => {
     expect(after?.linkedTaskId).toBeNull();
   });
 
+  test("T031 每次关联尝试恰好一条 repositoryMatch 三态日志，无路径泄露", async () => {
+    const repoA = await newGitRepo("log-a");
+    const repoB = await newGitRepo("log-b");
+    await createRepo("log-repo-a", repoA, "LogRepoA");
+    await createRepo("log-repo-b", repoB, "LogRepoB");
+    await createTask({ id: "log-task-a", repositoryId: "log-repo-a" });
+    await createTask({ id: "log-task-b", repositoryId: "log-repo-b" });
+
+    // 计数 spy：只捕获 console.log 文本，转发到原实现（不改变行为）
+    const originalLog = console.log;
+    const captured: string[] = [];
+    console.log = (...args: unknown[]) => {
+      captured.push(args.map((a) => String(a)).join(" "));
+    };
+
+    try {
+      // match：会话 cwd 与任务仓库同根
+      const sMatch = await newSession("claude-code", "log-match", {
+        cwd: repoA,
+      });
+      const rMatch = await linkSessionToTask(
+        sMatch,
+        taskSummary("log-task-a", "log-repo-a", "LogRepoA"),
+        repoA,
+      );
+      expect(rMatch.ok).toBe(true);
+
+      // mismatch：会话 cwd 与任务仓库异根 → 零写入
+      const sMismatch = await newSession("claude-code", "log-mismatch", {
+        cwd: repoA,
+      });
+      const rMismatch = await linkSessionToTask(
+        sMismatch,
+        taskSummary("log-task-b", "log-repo-b", "LogRepoB"),
+        repoB,
+      );
+      expect(rMismatch.ok).toBe(false);
+
+      // unknown：cwd 不存在 → GitError → unknown 分支放行
+      const sUnknown = await newSession("claude-code", "log-unknown", {
+        cwd: join(tmpdir(), "definitely-missing-slk-log"),
+      });
+      const rUnknown = await linkSessionToTask(
+        sUnknown,
+        taskSummary("log-task-a", "log-repo-a", "LogRepoA"),
+        repoA,
+      );
+      expect(rUnknown.ok).toBe(true);
+    } finally {
+      console.log = originalLog;
+    }
+
+    // 每次关联尝试恰好一条日志（match / mismatch / unknown 各一）
+    expect(captured).toHaveLength(3);
+    const [matchLog, mismatchLog, unknownLog] = captured;
+    expect(matchLog).toContain("repositoryMatch=match");
+    expect(mismatchLog).toContain("repositoryMatch=mismatch");
+    expect(unknownLog).toContain("repositoryMatch=unknown");
+
+    // 无路径泄露：不得出现任何仓库根 / cwd / sessionRoot / taskRoot
+    for (const log of captured) {
+      for (const token of [repoA, repoB, "sessionRoot", "taskRoot", "cwd"]) {
+        expect(log).not.toContain(token);
+      }
+    }
+  });
+
   test("toLinkedSessionSummary 白名单九字段（拒绝敏感字段）", async () => {
     const session = await newSession("claude-code", "wl-1", {
       cwd: "/secret/work",
@@ -797,6 +865,51 @@ describe("T020 任务载荷递归键扫描与排序", () => {
     const { sessionId: _top, ...withoutTopSessionId } = payload;
     const nestedKeys = collectKeys(withoutTopSessionId);
     expect(nestedKeys.has("sessionId")).toBe(false);
+  });
+
+  test("T032 SC-005：100 条关联的 includeSessions 响应 < 64KB，仅摘要层截断 title", async () => {
+    // 最坏情况：每条会话标题 300 个 CJK 字符（UTF-8 每字 3B，约 900B/条）。
+    // 不截断时 100 条摘要约 90KB，必然突破 64KB；摘要层截断到 100 字符后
+    // 每条约 490B，100 条约 49KB，留有余量。
+    const LONG_TITLE = "长标题".repeat(100);
+    await createRepo("size-repo", join(tmpdir(), "size"), "Size");
+    await createTask({ id: "t-size-100", repositoryId: "size-repo" });
+
+    const sessions: ExternalSession[] = [];
+    for (let i = 0; i < 100; i++) {
+      const session = await newSession("claude-code", `size-${i}`, {
+        title: LONG_TITLE,
+      });
+      sessions.push(session);
+      await liveSessionStore.linkTask(session.id, "t-size-100");
+    }
+
+    // 与路由一致：GET /v1/repositories/:id/tasks?includeSessions=true → c.json(result.data)
+    const result = await getTasksByRepositoryId("size-repo", {
+      includeSessions: true,
+    });
+    expect(result.data).toBeDefined();
+    const payload = result.data ?? [];
+    expect(payload).toHaveLength(1);
+    expect(payload[0]?.id).toBe("t-size-100");
+    expect(payload[0]?.linkedSessions).toHaveLength(100);
+
+    const bytes = Buffer.byteLength(JSON.stringify(payload), "utf8");
+    expect(bytes).toBeLessThan(64 * 1024);
+
+    // 摘要层截断：title ≤ 100 字符（99 字符 + 省略号），九字段白名单不变
+    for (const summary of payload[0]?.linkedSessions ?? []) {
+      expect(summary.title?.length ?? 0).toBeLessThanOrEqual(100);
+      expect(summary.title?.endsWith("…")).toBe(true);
+      expect(Object.keys(summary).sort()).toEqual([...SUMMARY_KEYS].sort());
+    }
+
+    // 源数据未改：库中会话标题仍是原始长标题（截断只发生在摘要载荷层）
+    const firstSession = sessions[0];
+    const stored = firstSession
+      ? await liveSessionStore.get(firstSession.id)
+      : null;
+    expect(stored?.title).toBe(LONG_TITLE);
   });
 
   test("推断仅 claude-code + 完全相等 ID；他源同 UUID 不进摘要", async () => {

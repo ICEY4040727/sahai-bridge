@@ -27,6 +27,28 @@ import { GitError, normalizeRepoPath, resolveMainRepoRoot } from "./git";
 // ---------------------------------------------------------------------------
 
 /**
+ * SC-005 载荷边界：100 条关联的 `includeSessions` 响应必须 < 64KB。
+ * 会话标题可任意长（真实标题常为长句）；每条摘要的固定 ASCII 开销约 227B，
+ * 最坏情况（全 CJK）每字符 3B，故摘要层对 `title` 设 100 字符上限：
+ * 100 × (227 + 300) ≈ 53KB，留有余量。仅影响摘要载荷，不触碰源数据，
+ * 九字段白名单保持不变。
+ */
+const MAX_LINKED_SESSION_SUMMARY_TITLE = 100;
+
+/** 超长标题截断为「前缀…」；null / undefined 原样保留 */
+function capSummaryTitle(
+  title: string | null | undefined,
+): string | null | undefined {
+  if (
+    typeof title === "string" &&
+    title.length > MAX_LINKED_SESSION_SUMMARY_TITLE
+  ) {
+    return `${title.slice(0, MAX_LINKED_SESSION_SUMMARY_TITLE - 1)}…`;
+  }
+  return title;
+}
+
+/**
  * 九字段白名单映射（contracts §9）：闭环对象，绝不携带 cwd / endpoint / pid /
  * capabilities / transcript / 凭据等敏感字段。
  */
@@ -38,7 +60,7 @@ export function toLinkedSessionSummary(
     id: session.id,
     source: session.source,
     externalSessionId: session.externalSessionId,
-    title: session.title,
+    title: capSummaryTitle(session.title),
     normalizedState: session.normalizedState,
     isStale: session.isStale,
     isHostInteractive: session.isHostInteractive,
@@ -387,6 +409,10 @@ export async function linkSessionToTask(
     session.cwd,
     repositoryPath,
   );
+  // US1/AC5：每次关联尝试恰好一条 repositoryMatch 三态日志。
+  // 仅记录三态值（match/mismatch/unknown），绝不记录 sessionRoot / taskRoot /
+  // cwd / repositoryPath 等任何路径字段。
+  console.log(`[session-links] repositoryMatch=${repo.match}`);
   if (repo.match === "mismatch" && repo.sessionRoot && repo.taskRoot) {
     return {
       ok: false,
