@@ -44,3 +44,6 @@ packages/backend/data/
 # Local agent settings and memory
 .claude/
 .memory-bank/
+
+# Internal spec-kit working docs (not for public repo)
+specs/
