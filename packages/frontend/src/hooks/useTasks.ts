@@ -9,6 +9,7 @@ import {
 import useSWR from "swr";
 import {
   fetcher,
+  getAllTasksStreamUrl,
   getRepositoryTasksStreamUrl,
   getTaskLogsStreamUrl,
   getTaskMessagesStreamUrl,
@@ -161,6 +162,45 @@ export function useRepositoryTasksStream(
 
   const { connected, error, reconnect } = useEventSource(
     { url: getRepositoryTasksStreamUrl(repositoryId) },
+    eventHandlers,
+  );
+
+  return {
+    connected,
+    error,
+    reconnect,
+  };
+}
+
+/**
+ * R1-3：AllTaskBoard 全局任务 SSE —— 单条 EventSource 订阅所有仓库的任务事件，
+ * 收到任意事件即 mutate SWR 快照，MCP 改状态后卡片实时移动，无需手动刷新。
+ */
+export function useAllTasksStream(onEvent?: (event: TaskEvent) => void) {
+  const onEventRef = useRef(onEvent);
+
+  useEffect(() => {
+    onEventRef.current = onEvent;
+  }, [onEvent]);
+
+  const handleTaskEvent = useCallback((data: string) => {
+    const taskEvent = parseTaskEvent(data);
+    if (taskEvent) {
+      onEventRef.current?.(taskEvent);
+    }
+  }, []);
+
+  const eventHandlers: EventHandler[] = useMemo(
+    () => [
+      { event: "task-status-changed", handler: handleTaskEvent },
+      { event: "task-created", handler: handleTaskEvent },
+      { event: "task-deleted", handler: handleTaskEvent },
+    ],
+    [handleTaskEvent],
+  );
+
+  const { connected, error, reconnect } = useEventSource(
+    { url: getAllTasksStreamUrl() },
     eventHandlers,
   );
 

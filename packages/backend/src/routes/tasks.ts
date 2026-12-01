@@ -51,8 +51,19 @@ function broadcastLog(log: LogEvent): void {
 }
 
 function broadcastTaskEvent(repositoryId: string, event: TaskEvent): void {
+  // Per-repository fan-out（RepositoryDetail 已订阅）
   taskEventBus.broadcast(repositoryId, event);
+  // Global fan-out（AllTaskBoard 单连接；避免 N 个 EventSource 撞 HTTP/1.1 6 连接上限）
+  taskEventBus.broadcast(GLOBAL_TASK_STREAM_KEY, event);
 }
+
+/**
+ * 全局任务事件键：GET /v1/tasks/stream 订阅此键。
+ * 与 live-sessions 的全局键同构（routes/external-sessions.ts /stream）。
+ */
+export const GLOBAL_TASK_STREAM_KEY = "__all_tasks__";
+
+export { eventHandler };
 
 function broadcastMessageEvent(taskId: string, event: MessageEvent): void {
   messageEventBus.broadcast(taskId, event);
@@ -185,6 +196,16 @@ taskById.get("/", async (c) => {
   }
 
   return c.json(result.data);
+});
+
+// GET /v1/tasks/stream - Global task events SSE（必须先于 /:id 注册）
+taskById.get("/stream", (c) => {
+  return createSSEStream<TaskEvent>(c, {
+    subscriptionKey: GLOBAL_TASK_STREAM_KEY,
+    subscribe: taskEventBus.subscribe,
+    getEventType: (event) => event.type,
+    connectedData: { scope: "all" },
+  });
 });
 
 // GET /v1/tasks/:id - Get a task by ID

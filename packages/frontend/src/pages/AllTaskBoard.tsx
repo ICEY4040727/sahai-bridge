@@ -13,7 +13,7 @@ import { updateTaskStatus } from "../api";
 import { DroppableColumn } from "../components/DroppableColumn";
 import { canTransition } from "../components/KanbanBoard";
 import { DraggableTaskCard, TaskCard } from "../components/TaskCard";
-import { useAllTasks } from "../hooks";
+import { useAllTasks, useAllTasksStream } from "../hooks";
 import { LinkedSessionPulseProvider } from "../hooks/useLinkedSessionPulse";
 
 const COLUMNS: { status: Status; label: string }[] = [
@@ -25,6 +25,10 @@ const COLUMNS: { status: Status; label: string }[] = [
 
 export function AllTaskBoard() {
   const { tasks, mutate: mutateTasks } = useAllTasks();
+  // R1-3：MCP / 其他页面改状态后，这里通过全局 SSE 触发 SWR 重新拉取
+  useAllTasksStream(() => {
+    mutateTasks().catch(() => undefined);
+  });
   const [activeTask, setActiveTask] = useState<TaskWithRepository | null>(null);
   const [updating, setUpdating] = useState(false);
 

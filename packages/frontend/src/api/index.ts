@@ -1,4 +1,5 @@
 export * from "./client";
+export * from "./control";
 export * from "./epics";
 export * from "./externalSessions";
 export * from "./filesystem";

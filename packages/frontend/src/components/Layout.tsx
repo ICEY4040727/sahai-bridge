@@ -11,6 +11,7 @@ import {
 import { useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { cn } from "../lib/utils";
+import { ControlBar } from "./ControlBar";
 
 export function Layout() {
   const location = useLocation();
@@ -64,7 +65,8 @@ export function Layout() {
               );
             })}
           </nav>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-3">
+            <ControlBar />
             <a
               href="https://github.com/hayashikun/sahai"
               target="_blank"

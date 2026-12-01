@@ -246,10 +246,14 @@ describe("MCP POST / (JSON-RPC)", () => {
       const data = (await res.json()) as JsonRpcResponse;
       expect(data.result).toBeDefined();
       const result = data.result as {
-        tools: Array<{ name: string; description: string }>;
+        tools: Array<{
+          name: string;
+          description: string;
+          inputSchema?: Record<string, unknown>;
+        }>;
       };
       expect(result.tools).toBeArray();
-      expect(result.tools).toHaveLength(6);
+      expect(result.tools).toHaveLength(7);
 
       const toolNames = result.tools.map((t) => t.name);
       expect(toolNames).toContain("create_task");
@@ -258,6 +262,13 @@ describe("MCP POST / (JSON-RPC)", () => {
       expect(toolNames).toContain("get_task");
       expect(toolNames).toContain("get_task_logs");
       expect(toolNames).toContain("list_repositories");
+      expect(toolNames).toContain("update_task_status");
+
+      const updateTool = result.tools.find(
+        (t) => t.name === "update_task_status",
+      );
+      expect(updateTool).toBeDefined();
+      expect(updateTool?.inputSchema).toBeDefined();
     });
   });
 
@@ -558,6 +569,166 @@ describe("MCP POST / (JSON-RPC)", () => {
         isError?: boolean;
       };
       expect(result.isError).toBe(true);
+    });
+  });
+
+  describe("tools/call - update_task_status", () => {
+    async function callUpdateTaskStatus(
+      sessionId: string,
+      args: Record<string, unknown>,
+    ): Promise<{
+      status: number;
+      result: {
+        content: Array<{ type: string; text: string }>;
+        isError?: boolean;
+      };
+    }> {
+      const res = await mcp.request("/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "mcp-session-id": sessionId,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "update_task_status",
+            arguments: args,
+          },
+        }),
+      });
+      const data = (await res.json()) as JsonRpcResponse;
+      return {
+        status: res.status,
+        result: data.result as {
+          content: Array<{ type: string; text: string }>;
+          isError?: boolean;
+        },
+      };
+    }
+
+    test("returns VALIDATION_ERROR for missing status", async () => {
+      const sessionId = await initializeSession();
+      const { result } = await callUpdateTaskStatus(sessionId, {
+        taskId: "task-1",
+      });
+      expect(result.isError).toBe(true);
+      const errorData = JSON.parse(result.content[0].text);
+      expect(errorData.error).toBe("VALIDATION_ERROR");
+    });
+
+    test("returns VALIDATION_ERROR for invalid status value", async () => {
+      const sessionId = await initializeSession();
+      const { result } = await callUpdateTaskStatus(sessionId, {
+        taskId: "task-1",
+        status: "Cancelled",
+      });
+      expect(result.isError).toBe(true);
+      const errorData = JSON.parse(result.content[0].text);
+      expect(errorData.error).toBe("VALIDATION_ERROR");
+    });
+
+    test("returns NOT_FOUND for non-existent task", async () => {
+      const sessionId = await initializeSession();
+      const { result } = await callUpdateTaskStatus(sessionId, {
+        taskId: "non-existent",
+        status: "InProgress",
+      });
+      expect(result.isError).toBe(true);
+      const errorData = JSON.parse(result.content[0].text);
+      expect(errorData.error).toBe("NOT_FOUND");
+      expect(errorData.message).toBe("Task not found");
+    });
+
+    test("moves TODO → InProgress and stamps startedAt", async () => {
+      await createRepository("repo-1", "Test Repository");
+      await createTask("task-1", "repo-1", "Test Task", "TODO");
+      const sessionId = await initializeSession();
+
+      const { result } = await callUpdateTaskStatus(sessionId, {
+        taskId: "task-1",
+        status: "InProgress",
+      });
+      expect(result.isError).toBeUndefined();
+      const taskData = JSON.parse(result.content[0].text);
+      expect(taskData.status).toBe("InProgress");
+      expect(taskData.startedAt).toBeDefined();
+    });
+
+    test("moves InReview → Done and stamps completedAt", async () => {
+      await createRepository("repo-1", "Test Repository");
+      await createTask("task-1", "repo-1", "Test Task", "InReview");
+      const sessionId = await initializeSession();
+
+      const { result } = await callUpdateTaskStatus(sessionId, {
+        taskId: "task-1",
+        status: "Done",
+      });
+      expect(result.isError).toBeUndefined();
+      const taskData = JSON.parse(result.content[0].text);
+      expect(taskData.status).toBe("Done");
+      expect(taskData.completedAt).toBeDefined();
+    });
+
+    test("rejects same-status transition (TODO → TODO)", async () => {
+      await createRepository("repo-1", "Test Repository");
+      await createTask("task-1", "repo-1", "Test Task", "TODO");
+      const sessionId = await initializeSession();
+
+      const { result } = await callUpdateTaskStatus(sessionId, {
+        taskId: "task-1",
+        status: "TODO",
+      });
+      expect(result.isError).toBe(true);
+      const errorData = JSON.parse(result.content[0].text);
+      expect(errorData.error).toBe("INVALID_STATE_TRANSITION");
+      expect(errorData.message).toContain("TODO");
+    });
+
+    test("rejects TODO → InReview", async () => {
+      await createRepository("repo-1", "Test Repository");
+      await createTask("task-1", "repo-1", "Test Task", "TODO");
+      const sessionId = await initializeSession();
+
+      const { result } = await callUpdateTaskStatus(sessionId, {
+        taskId: "task-1",
+        status: "InReview",
+      });
+      expect(result.isError).toBe(true);
+      const errorData = JSON.parse(result.content[0].text);
+      expect(errorData.error).toBe("INVALID_STATE_TRANSITION");
+      expect(errorData.message).toContain("InProgress");
+    });
+
+    test("rejects InProgress → Done (executor lifecycle owns exit)", async () => {
+      await createRepository("repo-1", "Test Repository");
+      await createTask("task-1", "repo-1", "Test Task", "InProgress");
+      const sessionId = await initializeSession();
+
+      const { result } = await callUpdateTaskStatus(sessionId, {
+        taskId: "task-1",
+        status: "Done",
+      });
+      expect(result.isError).toBe(true);
+      const errorData = JSON.parse(result.content[0].text);
+      expect(errorData.error).toBe("INVALID_STATE_TRANSITION");
+      expect(errorData.message).toContain("no manual transition");
+    });
+
+    test("rejects Done → InProgress", async () => {
+      await createRepository("repo-1", "Test Repository");
+      await createTask("task-1", "repo-1", "Test Task", "Done");
+      const sessionId = await initializeSession();
+
+      const { result } = await callUpdateTaskStatus(sessionId, {
+        taskId: "task-1",
+        status: "InProgress",
+      });
+      expect(result.isError).toBe(true);
+      const errorData = JSON.parse(result.content[0].text);
+      expect(errorData.error).toBe("INVALID_STATE_TRANSITION");
     });
   });
 

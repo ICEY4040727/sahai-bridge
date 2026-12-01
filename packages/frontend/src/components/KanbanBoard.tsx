@@ -8,7 +8,11 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { useState } from "react";
-import type { Status, Task } from "shared";
+import { canTransition, type Status, type Task } from "shared";
+
+// R1：状态机唯一真源在 shared/task-status.ts；转发命名导出供 AllTaskBoard 继续引用
+export { canTransition };
+
 import { updateTaskStatus } from "../api";
 import { LinkedSessionPulseProvider } from "../hooks/useLinkedSessionPulse";
 import { DroppableColumn } from "./DroppableColumn";
@@ -30,19 +34,7 @@ const COLUMNS: { status: Status; label: string }[] = [
 // - TODO → InProgress: User starts working on a task
 // - InReview → Done: User approves a completed task
 // All other transitions are handled automatically by the system
-const VALID_TRANSITIONS: Record<Status, Status[]> = {
-  TODO: ["InProgress"],
-  InProgress: [],
-  InReview: ["Done"],
-  Done: [],
-};
-
-export function canTransition(from: Status, to: Status): boolean {
-  if (from === to) {
-    return false;
-  }
-  return VALID_TRANSITIONS[from].includes(to);
-}
+// R1: canonical map now lives in shared/task-status.ts (re-exported above)
 
 export function KanbanBoard({ tasks, onTaskUpdate }: KanbanBoardProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null);

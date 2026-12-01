@@ -399,6 +399,13 @@ export const CreateTaskInputSchema = z.object({
 });
 export type CreateTaskInput = z.infer<typeof CreateTaskInputSchema>;
 
+// MCP / HTTP 手动状态变更输入（R1：与 task-status 状态机配套）
+export const UpdateTaskStatusInput = z.object({
+  taskId: z.string().min(1),
+  status: Status,
+});
+export type UpdateTaskStatusInput = z.infer<typeof UpdateTaskStatusInput>;
+
 // Epic creation input
 export const CreateEpicInputSchema = z.object({
   title: z.string(),
@@ -493,8 +500,12 @@ export const MessageEventSchema = z.discriminatedUnion("type", [
 ]);
 export type MessageEvent = z.infer<typeof MessageEventSchema>;
 
+// MCP 反向控制门禁：档位映射 / 策略 / SSE 事件（前后端唯一真源）
+export * from "./control-gate";
 // live_sessions_bridge：全部 Zod 契约 + SSE 事件 discriminatedUnion
 export * from "./live-sessions";
+// 任务看板手动状态机（唯一真源；KanbanBoard / MCP 共用）
+export * from "./task-status";
 
 // 幂等纳管仓库的 Zod 输入/响应契约（与 Repository 共享同一 schema 实例）
 export const OnboardRepositoryInput = z.object({

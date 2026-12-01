@@ -1,3 +1,4 @@
+export * from "./useControlPolicy";
 export * from "./useEpics";
 export * from "./useEventSource";
 export * from "./useLiveSessions";

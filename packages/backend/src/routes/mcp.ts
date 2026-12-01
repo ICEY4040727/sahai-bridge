@@ -2,10 +2,22 @@ import { randomUUID } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { Task } from "../../../shared/index.js";
+import {
+  canTransition,
+  describeIllegalTransition,
+  Task,
+  UpdateTaskStatusInput,
+} from "../../../shared/index.js";
 import { db } from "../db/client";
 import { executionLogs, repositories, tasks } from "../db/schema";
-import { resumeTask, startTask, withExecutingStatus } from "../services/task";
+import { assertMcpToolAllowed } from "../services/control-gate";
+import {
+  resumeTask,
+  startTask,
+  updateTask,
+  withExecutingStatus,
+} from "../services/task";
+import { eventHandler } from "./tasks";
 
 // Session storage for MCP
 interface McpSession {
@@ -346,6 +358,26 @@ async function handleJsonRpcRequest(
                 properties: {},
               },
             },
+            {
+              name: "update_task_status",
+              description:
+                "Update a task's status using the manual kanban state machine. Allowed manual transitions: TODO → InProgress, InReview → Done. Same-status and all other transitions are rejected (executor lifecycle owns InProgress/InReview/Done exits).",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  taskId: {
+                    type: "string",
+                    description: "UUID of the task",
+                  },
+                  status: {
+                    type: "string",
+                    enum: ["TODO", "InProgress", "InReview", "Done"],
+                    description: "New status",
+                  },
+                },
+                required: ["taskId", "status"],
+              },
+            },
           ],
         },
       };
@@ -357,6 +389,28 @@ async function handleJsonRpcRequest(
       };
       const toolName = toolParams.name;
       const toolArgs = toolParams.arguments || {};
+
+      // R2a 单入口门禁：所有工具在 executeToolCall 之前统一判定，
+      // 拒绝结果沿用 MCP 工具内联错误格式（result.isError: true）。
+      const gate = assertMcpToolAllowed(toolName);
+      if (!gate.allowed) {
+        return {
+          jsonrpc: "2.0",
+          id: id ?? null,
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: gate.code,
+                  message: gate.message,
+                }),
+              },
+            ],
+            isError: true,
+          },
+        };
+      }
 
       try {
         const result = await executeToolCall(toolName, toolArgs);
@@ -629,6 +683,87 @@ async function executeToolCall(
             ),
           },
         ],
+      };
+    }
+
+    case "update_task_status": {
+      const parsed = UpdateTaskStatusInput.safeParse(args);
+      if (!parsed.success) {
+        const first = parsed.error.issues[0];
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "VALIDATION_ERROR",
+                message: first
+                  ? `${first.path.join(".") || "input"}: ${first.message}`
+                  : "Invalid update_task_status arguments",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const { taskId, status } = parsed.data;
+      const existing = await db
+        .select()
+        .from(tasks)
+        .where(eq(tasks.id, taskId));
+      if (existing.length === 0) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "NOT_FOUND",
+                message: "Task not found",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      if (!canTransition(existing[0].status, status)) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "INVALID_STATE_TRANSITION",
+                message: describeIllegalTransition(
+                  "update_task_status",
+                  existing[0].status,
+                  status,
+                ),
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const result = await updateTask(taskId, { status }, eventHandler);
+      if (result.error || !result.data) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: result.error?.type ?? "INTERNAL_ERROR",
+                message: result.error?.message ?? "updateTask returned no data",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const task = Task.parse(withExecutingStatus(result.data));
+      return {
+        content: [{ type: "text", text: formatTask(task) }],
       };
     }
 

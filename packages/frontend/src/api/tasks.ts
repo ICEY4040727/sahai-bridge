@@ -96,6 +96,11 @@ export function getRepositoryTasksStreamUrl(repositoryId: string): string {
   return `${API_BASE_URL}/repositories/${repositoryId}/tasks/stream`;
 }
 
+// SSE stream URL for global (all-repository) task events
+export function getAllTasksStreamUrl(): string {
+  return `${API_BASE_URL}/tasks/stream`;
+}
+
 // Parse SSE log event
 export function parseLogEvent(data: string): ExecutionLogType | null {
   try {
