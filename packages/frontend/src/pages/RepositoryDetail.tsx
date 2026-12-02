@@ -22,7 +22,7 @@ import {
   startTask,
   updateRepository,
 } from "../api";
-import { KanbanBoard } from "../components";
+import { BoardViewToggle, KanbanBoard, SpatialBoard } from "../components";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,6 +56,7 @@ import {
 } from "../components/ui/select";
 import { Textarea } from "../components/ui/textarea";
 import {
+  useBoardViewMode,
   useRepository,
   useRepositoryTasks,
   useRepositoryTasksStream,
@@ -77,6 +78,9 @@ export function RepositoryDetail() {
 
 function RepositoryDetailContent({ repositoryId }: { repositoryId: string }) {
   const START_IMMEDIATELY_STORAGE_KEY = "sahai:create-task-start-immediately";
+  const { viewMode, setViewMode } = useBoardViewMode({
+    scope: `repo:${repositoryId}`,
+  });
   const { repository, mutate: mutateRepository } = useRepository(repositoryId);
   const { tasks, mutate: mutateTasks } = useRepositoryTasks(repositoryId);
   const navigate = useNavigate();
@@ -679,119 +683,134 @@ function RepositoryDetailContent({ repositoryId }: { repositoryId: string }) {
         </div>
       </div>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-semibold">Tasks</h2>
-        <Dialog
-          open={createTaskOpen}
-          onOpenChange={(open) => {
-            setCreateTaskOpen(open);
-            if (open) {
-              resetTaskForm();
-            }
-          }}
-        >
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              New Task
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Create New Task</DialogTitle>
-              <DialogDescription>
-                Create a new task for this repository.
-              </DialogDescription>
-            </DialogHeader>
-            {error && (
-              <div className="rounded-md bg-red-50 p-3 text-sm text-red-600">
-                {error}
-              </div>
-            )}
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="task-title">Title</Label>
-                <Input
-                  id="task-title"
-                  type="text"
-                  value={title}
-                  onChange={(e) => handleTitleChange(e.target.value)}
-                  placeholder="Enter task title"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="task-description">Description</Label>
-                <Textarea
-                  id="task-description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Optional description"
-                  rows={3}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="task-executor">Executor</Label>
-                  <Select
-                    value={executor}
-                    onValueChange={(value) =>
-                      setExecutor(
-                        value as "ClaudeCode" | "Codex" | "Copilot" | "Gemini",
-                      )
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select executor" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ClaudeCode">Claude Code</SelectItem>
-                      <SelectItem value="Codex">Codex</SelectItem>
-                      <SelectItem value="Copilot">
-                        GitHub Copilot CLI
-                      </SelectItem>
-                      <SelectItem value="Gemini">Gemini</SelectItem>
-                    </SelectContent>
-                  </Select>
+        <div className="flex items-center gap-3">
+          <BoardViewToggle value={viewMode} onChange={setViewMode} />
+          <Dialog
+            open={createTaskOpen}
+            onOpenChange={(open) => {
+              setCreateTaskOpen(open);
+              if (open) {
+                resetTaskForm();
+              }
+            }}
+          >
+            <DialogTrigger asChild>
+              <Button>
+                <Plus className="mr-2 h-4 w-4" />
+                New Task
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Create New Task</DialogTitle>
+                <DialogDescription>
+                  Create a new task for this repository.
+                </DialogDescription>
+              </DialogHeader>
+              {error && (
+                <div className="rounded-md bg-red-50 p-3 text-sm text-red-600">
+                  {error}
                 </div>
+              )}
+              <div className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="task-branch">Branch Name</Label>
+                  <Label htmlFor="task-title">Title</Label>
                   <Input
-                    id="task-branch"
+                    id="task-title"
                     type="text"
-                    value={branchName}
-                    onChange={(e) => handleBranchNameChange(e.target.value)}
-                    placeholder="sahai/2b9MEx-add-some-feature"
+                    value={title}
+                    onChange={(e) => handleTitleChange(e.target.value)}
+                    placeholder="Enter task title"
                   />
                 </div>
+                <div className="space-y-2">
+                  <Label htmlFor="task-description">Description</Label>
+                  <Textarea
+                    id="task-description"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Optional description"
+                    rows={3}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="task-executor">Executor</Label>
+                    <Select
+                      value={executor}
+                      onValueChange={(value) =>
+                        setExecutor(
+                          value as
+                            | "ClaudeCode"
+                            | "Codex"
+                            | "Copilot"
+                            | "Gemini",
+                        )
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select executor" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ClaudeCode">Claude Code</SelectItem>
+                        <SelectItem value="Codex">Codex</SelectItem>
+                        <SelectItem value="Copilot">
+                          GitHub Copilot CLI
+                        </SelectItem>
+                        <SelectItem value="Gemini">Gemini</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="task-branch">Branch Name</Label>
+                    <Input
+                      id="task-branch"
+                      type="text"
+                      value={branchName}
+                      onChange={(e) => handleBranchNameChange(e.target.value)}
+                      placeholder="sahai/2b9MEx-add-some-feature"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-sm text-gray-700">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-gray-300"
+                    checked={startImmediately}
+                    onChange={(e) => setStartImmediately(e.target.checked)}
+                  />
+                  <span>Start immediately</span>
+                </label>
               </div>
-              <label className="flex items-center gap-2 text-sm text-gray-700">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-gray-300"
-                  checked={startImmediately}
-                  onChange={(e) => setStartImmediately(e.target.checked)}
-                />
-                <span>Start immediately</span>
-              </label>
-            </div>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setCreateTaskOpen(false)}
-                disabled={creating}
-              >
-                Cancel
-              </Button>
-              <Button onClick={handleCreateTask} disabled={creating}>
-                {creating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Create Task
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+              <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={() => setCreateTaskOpen(false)}
+                  disabled={creating}
+                >
+                  Cancel
+                </Button>
+                <Button onClick={handleCreateTask} disabled={creating}>
+                  {creating && (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  )}
+                  Create Task
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
-      {tasks.length === 0 ? (
+      {viewMode === "spatial" ? (
+        <SpatialBoard
+          tasks={tasks}
+          repositoryId={repositoryId}
+          onTaskUpdate={mutateTasks}
+        />
+      ) : tasks.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-10">
             <ClipboardList className="h-12 w-12 text-gray-400 mb-4" />

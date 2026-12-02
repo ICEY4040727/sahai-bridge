@@ -58,6 +58,8 @@ const MCP_TOOL_TIER_ENTRIES: readonly (readonly [string, ControlTier])[] = [
   ["start_task", "manage"],
   ["resume_task", "manage"],
   ["assign_session_to_task", "write"],
+  ["list_task_positions", "read"],
+  ["update_task_position", "write"],
 ];
 
 /** MCP 工具 → 所需最低档位（静态映射，唯一真源）。 */

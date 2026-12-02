@@ -39,6 +39,16 @@ export function App() {
             }
           />
           <Route
+            path="spatial"
+            element={
+              <ErrorBoundary>
+                <Suspense fallback={<PageLoader />}>
+                  <AllTaskBoard defaultView="spatial" />
+                </Suspense>
+              </ErrorBoundary>
+            }
+          />
+          <Route
             path="sessions"
             element={
               <ErrorBoundary>

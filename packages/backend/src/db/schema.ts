@@ -2,6 +2,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -266,3 +267,14 @@ export const externalSessionEvents = sqliteTable(
     index("idx_external_session_events_session_id").on(table.sessionId),
   ],
 );
+
+// 003-spatial-board：Agor 2D 自由空间画布零侵入旁路坐标表
+export const taskSpatialPositions = sqliteTable("task_spatial_positions", {
+  taskId: text("task_id")
+    .primaryKey()
+    .references(() => tasks.id, { onDelete: "cascade" }),
+  x: real("x").notNull(),
+  y: real("y").notNull(),
+  zIndex: integer("z_index").notNull().default(0),
+  updatedAt: text("updated_at").notNull(),
+});

@@ -504,6 +504,8 @@ export type MessageEvent = z.infer<typeof MessageEventSchema>;
 export * from "./control-gate";
 // live_sessions_bridge：全部 Zod 契约 + SSE 事件 discriminatedUnion
 export * from "./live-sessions";
+// Agor 2D 自由空间画布契约、默认排布与 Phase A2 几何纯函数
+export * from "./spatial";
 // 任务看板手动状态机（唯一真源；KanbanBoard / MCP 共用）
 export * from "./task-status";
 

@@ -20,6 +20,10 @@ import {
   normalizeRepoPath,
   resolveMainRepoRoot,
 } from "../services/git";
+import {
+  broadcastSpatialPositionsDeleted,
+  deleteSpatialPositionsSync,
+} from "../services/spatial";
 
 const app = new Hono();
 
@@ -257,19 +261,20 @@ app.delete("/:id", async (c) => {
     return notFound(c, "Repository");
   }
 
-  // D4：事务体必须完全同步——取任务 ID、清弱引用、删仓库三步之间不让出事件循环。
-  withExplicitTransaction((tx) => {
+  // D4：事务体必须完全同步——取任务 ID、清弱引用与空间旁路记录、删仓库之间不让出事件循环。
+  const deletedSpatialIds = withExplicitTransaction((tx) => {
     const repoTaskIds = tx
       .select({ id: tasks.id })
       .from(tasks)
       .where(eq(tasks.repositoryId, id))
-      .all();
-    liveSessionStore.clearLinksForTaskIdsSync(
-      tx,
-      repoTaskIds.map((row) => row.id),
-    );
+      .all()
+      .map((row) => row.id);
+    liveSessionStore.clearLinksForTaskIdsSync(tx, repoTaskIds);
+    const removedSpatial = deleteSpatialPositionsSync(tx, repoTaskIds);
     tx.delete(repositories).where(eq(repositories.id, id)).run();
+    return removedSpatial;
   });
+  broadcastSpatialPositionsDeleted(deletedSpatialIds);
   return c.json({ message: "Repository deleted" });
 });
 

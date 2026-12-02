@@ -349,18 +349,20 @@ describe("control-gate unit: decision order", () => {
 // 单元测试：MCP_TOOL_TIERS 全矩阵
 // ---------------------------------------------------------------------------
 
-describe("control-gate unit: tier matrix for all 8 tools", () => {
+describe("control-gate unit: tier matrix for all 10 tools", () => {
   const allTools = Object.keys(MCP_TOOL_TIERS);
 
-  test("registry covers exactly the 8 MCP tools", () => {
+  test("registry covers exactly the 10 MCP tools", () => {
     expect([...allTools].sort()).toEqual([
       "assign_session_to_task",
       "create_task",
       "get_task",
       "get_task_logs",
       "list_repositories",
+      "list_task_positions",
       "resume_task",
       "start_task",
+      "update_task_position",
       "update_task_status",
     ]);
   });

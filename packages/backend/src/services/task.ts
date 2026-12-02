@@ -21,6 +21,10 @@ import { liveSessionStore } from "../live-sessions/store";
 import { createBranch, deleteBranch } from "./git";
 import { copyFilesToWorktree, runLifecycleScript } from "./lifecycle";
 import { listLinkedSessionsForTaskIds } from "./session-links";
+import {
+  broadcastSpatialPositionsDeleted,
+  deleteSpatialPositionsSync,
+} from "./spatial";
 import { createWorktree, deleteWorktree } from "./worktree";
 
 // ============================================================================
@@ -691,16 +695,21 @@ export async function deleteTask(
   }
 
   const repositoryId = existing[0].repositoryId;
-  // D4：事务体必须完全同步——先清弱引用，再删任务，中间不让出事件循环。
-  withExplicitTransaction((tx) => {
+  // D4：事务体必须完全同步——先清弱引用与空间旁路记录，再删任务，中间不让出事件循环。
+  const deletedSpatialIds = withExplicitTransaction((tx) => {
     liveSessionStore.clearLinksForTaskIdsSync(tx, [taskId]);
+    const removedSpatial = deleteSpatialPositionsSync(tx, [taskId]);
     tx.delete(tasks).where(eq(tasks.id, taskId)).run();
+    return removedSpatial;
   });
+
+  const deletedAt = new Date().toISOString();
+  broadcastSpatialPositionsDeleted(deletedSpatialIds, deletedAt);
 
   eventHandler?.onTaskEvent?.(repositoryId, {
     type: "task-deleted",
     taskId,
-    deletedAt: new Date().toISOString(),
+    deletedAt,
   });
 
   return { data: { message: "Task deleted" } };

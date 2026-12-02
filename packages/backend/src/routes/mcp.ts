@@ -9,6 +9,7 @@ import {
   describeIllegalTransition,
   getToolTier,
   Task,
+  UpdateTaskPositionInput,
   UpdateTaskStatusInput,
 } from "../../../shared/index.js";
 import { db } from "../db/client";
@@ -22,6 +23,10 @@ import {
 } from "../services/control-gate";
 import { findLinkableTask, linkSessionToTask } from "../services/session-links";
 import {
+  listSpatialPositions,
+  upsertSpatialPosition,
+} from "../services/spatial";
+import {
   resumeTask,
   startTask,
   updateTask,
@@ -32,6 +37,14 @@ import { broadcastTaskAggregateChanged, eventHandler } from "./tasks";
 const AssignSessionToTaskInput = z.object({
   taskId: z.string().min(1),
   sessionId: z.string().min(1),
+});
+
+const ListTaskPositionsInput = z.object({
+  repositoryId: z.string().optional(),
+});
+
+const McpUpdateTaskPositionInput = UpdateTaskPositionInput.extend({
+  taskId: z.string().trim().min(1),
 });
 
 // Session storage for MCP
@@ -416,6 +429,49 @@ async function handleJsonRpcRequest(
                   },
                 },
                 required: ["taskId", "sessionId"],
+              },
+            },
+            {
+              name: "list_task_positions",
+              description:
+                "List persisted 2D spatial canvas coordinates for tasks, optionally filtered by repositoryId.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  repositoryId: {
+                    type: "string",
+                    description:
+                      "Optional repository UUID to filter spatial positions",
+                  },
+                },
+              },
+            },
+            {
+              name: "update_task_position",
+              description:
+                "Persist or update a task card's 2D spatial canvas coordinates (x, y, optional zIndex) without changing Task.status.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  taskId: {
+                    type: "string",
+                    description: "UUID of the target task card",
+                  },
+                  x: {
+                    type: "number",
+                    description: "World X coordinate in [-100000, 100000]",
+                  },
+                  y: {
+                    type: "number",
+                    description: "World Y coordinate in [-100000, 100000]",
+                  },
+                  zIndex: {
+                    type: "integer",
+                    description:
+                      "Optional stacking order integer >= 0 (auto-raises to front if omitted)",
+                  },
+                },
+                required: ["taskId", "x", "y"],
               },
             },
           ],
@@ -992,6 +1048,89 @@ async function executeToolCall(
               null,
               2,
             ),
+          },
+        ],
+      };
+    }
+
+    case "list_task_positions": {
+      const parsed = ListTaskPositionsInput.safeParse(args);
+      if (!parsed.success) {
+        const first = parsed.error.issues[0];
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "BAD_REQUEST",
+                message: first
+                  ? `${first.path.join(".") || "input"}: ${first.message}`
+                  : "Invalid list_task_positions arguments",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const positions = listSpatialPositions(parsed.data.repositoryId);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ positions }, null, 2),
+          },
+        ],
+      };
+    }
+
+    case "update_task_position": {
+      const parsed = McpUpdateTaskPositionInput.safeParse(args);
+      if (!parsed.success) {
+        const first = parsed.error.issues[0];
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "BAD_REQUEST",
+                message: first
+                  ? `${first.path.join(".") || "input"}: ${first.message}`
+                  : "Invalid update_task_position arguments",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const { taskId, x, y, zIndex } = parsed.data;
+      const result = upsertSpatialPosition(taskId, {
+        x,
+        y,
+        ...(zIndex === undefined ? {} : { zIndex }),
+      });
+
+      if (result.error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: result.error.code,
+                message: result.error.message,
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ position: result.data }, null, 2),
           },
         ],
       };

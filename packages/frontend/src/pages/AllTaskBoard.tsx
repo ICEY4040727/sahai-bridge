@@ -8,12 +8,13 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { useState } from "react";
-import type { Status, TaskWithRepository } from "shared";
+import type { BoardViewMode, Status, TaskWithRepository } from "shared";
 import { updateTaskStatus } from "../api";
+import { BoardViewToggle, SpatialBoard } from "../components";
 import { DroppableColumn } from "../components/DroppableColumn";
 import { canTransition } from "../components/KanbanBoard";
 import { DraggableTaskCard, TaskCard } from "../components/TaskCard";
-import { useAllTasks, useAllTasksStream } from "../hooks";
+import { useAllTasks, useAllTasksStream, useBoardViewMode } from "../hooks";
 import { LinkedSessionPulseProvider } from "../hooks/useLinkedSessionPulse";
 
 const COLUMNS: { status: Status; label: string }[] = [
@@ -23,7 +24,15 @@ const COLUMNS: { status: Status; label: string }[] = [
   { status: "Done", label: "Done" },
 ];
 
-export function AllTaskBoard() {
+export interface AllTaskBoardProps {
+  defaultView?: BoardViewMode;
+}
+
+export function AllTaskBoard({ defaultView }: AllTaskBoardProps = {}) {
+  const { viewMode, setViewMode } = useBoardViewMode({
+    scope: "all",
+    defaultView,
+  });
   const { tasks, mutate: mutateTasks } = useAllTasks();
   // R1-3：MCP / 其他页面改状态后，这里通过全局 SSE 触发 SWR 重新拉取
   useAllTasksStream(() => {
@@ -82,51 +91,58 @@ export function AllTaskBoard() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">All Tasks</h1>
-        <p className="text-gray-500 mt-1">
-          View and manage tasks across all repositories
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">All Tasks</h1>
+          <p className="text-gray-500 mt-1">
+            View and manage tasks across all repositories
+          </p>
+        </div>
+        <BoardViewToggle value={viewMode} onChange={setViewMode} />
       </div>
 
-      {/* 002 T023：全页单条 session-patch SSE；任务刷新只更新 ref 集合不重连 */}
-      <LinkedSessionPulseProvider tasks={tasks}>
-        <DndContext
-          sensors={sensors}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {COLUMNS.map((column) => (
-              <DroppableColumn
-                key={column.status}
-                status={column.status}
-                label={column.label}
-                isValidDrop={
-                  activeTask
-                    ? canTransition(activeTask.status, column.status)
-                    : false
-                }
-                isActive={!!activeTask}
-              >
-                {tasksByStatus(column.status).map((task) => (
-                  <DraggableTaskCard
-                    key={task.id}
-                    task={task}
-                    onTaskUpdate={mutateTasks}
-                    showRepository
-                  />
-                ))}
-              </DroppableColumn>
-            ))}
-          </div>
-          <DragOverlay>
-            {activeTask ? (
-              <TaskCard task={activeTask} isDragging showRepository />
-            ) : null}
-          </DragOverlay>
-        </DndContext>
-      </LinkedSessionPulseProvider>
+      {viewMode === "spatial" ? (
+        <SpatialBoard tasks={tasks} showRepository onTaskUpdate={mutateTasks} />
+      ) : (
+        /* 002 T023：全页单条 session-patch SSE；任务刷新只更新 ref 集合不重连 */
+        <LinkedSessionPulseProvider tasks={tasks}>
+          <DndContext
+            sensors={sensors}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {COLUMNS.map((column) => (
+                <DroppableColumn
+                  key={column.status}
+                  status={column.status}
+                  label={column.label}
+                  isValidDrop={
+                    activeTask
+                      ? canTransition(activeTask.status, column.status)
+                      : false
+                  }
+                  isActive={!!activeTask}
+                >
+                  {tasksByStatus(column.status).map((task) => (
+                    <DraggableTaskCard
+                      key={task.id}
+                      task={task}
+                      onTaskUpdate={mutateTasks}
+                      showRepository
+                    />
+                  ))}
+                </DroppableColumn>
+              ))}
+            </div>
+            <DragOverlay>
+              {activeTask ? (
+                <TaskCard task={activeTask} isDragging showRepository />
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+        </LinkedSessionPulseProvider>
+      )}
     </div>
   );
 }

@@ -8,8 +8,29 @@ import {
 } from "bun:test";
 import { unlinkSync } from "node:fs";
 import { resolve } from "node:path";
+import { eq } from "drizzle-orm";
+import {
+  type ApprovalRequest,
+  ControlErrorCode,
+  type SpatialEvent,
+} from "../../../../shared/index.js";
 import { db, runMigrations } from "../../db/client";
-import { executionLogs, repositories, tasks } from "../../db/schema";
+import {
+  executionLogs,
+  repositories,
+  settings,
+  taskSpatialPositions,
+  tasks,
+} from "../../db/schema";
+import {
+  CONTROL_POLICY_SETTING_KEY,
+  resetControlPolicyCache,
+  subscribeControlEvent,
+  takeBackControl,
+  updateControlPolicy,
+} from "../../services/control-gate";
+import { subscribeSpatialEvent } from "../../services/spatial";
+import control from "../control";
 import mcp from "../mcp";
 
 const TEST_DB_PATH = resolve(import.meta.dirname, "../../../data/mcp-test.db");
@@ -19,12 +40,17 @@ beforeAll(() => {
 });
 
 beforeEach(async () => {
+  db.delete(settings).where(eq(settings.key, CONTROL_POLICY_SETTING_KEY)).run();
+  resetControlPolicyCache();
+  await db.delete(taskSpatialPositions);
   await db.delete(executionLogs);
   await db.delete(tasks);
   await db.delete(repositories);
 });
 
 afterAll(() => {
+  db.delete(settings).where(eq(settings.key, CONTROL_POLICY_SETTING_KEY)).run();
+  resetControlPolicyCache();
   try {
     unlinkSync(TEST_DB_PATH);
   } catch {
@@ -253,7 +279,7 @@ describe("MCP POST / (JSON-RPC)", () => {
         }>;
       };
       expect(result.tools).toBeArray();
-      expect(result.tools).toHaveLength(8);
+      expect(result.tools).toHaveLength(10);
 
       const toolNames = result.tools.map((t) => t.name);
       expect(toolNames).toContain("create_task");
@@ -264,6 +290,8 @@ describe("MCP POST / (JSON-RPC)", () => {
       expect(toolNames).toContain("list_repositories");
       expect(toolNames).toContain("update_task_status");
       expect(toolNames).toContain("assign_session_to_task");
+      expect(toolNames).toContain("list_task_positions");
+      expect(toolNames).toContain("update_task_position");
 
       const updateTool = result.tools.find(
         (t) => t.name === "update_task_status",
@@ -278,6 +306,23 @@ describe("MCP POST / (JSON-RPC)", () => {
       expect(assignTool?.inputSchema).toMatchObject({
         type: "object",
         required: ["taskId", "sessionId"],
+      });
+
+      const listSpatialTool = result.tools.find(
+        (t) => t.name === "list_task_positions",
+      );
+      expect(listSpatialTool).toBeDefined();
+      expect(listSpatialTool?.inputSchema).toMatchObject({
+        type: "object",
+      });
+
+      const updateSpatialTool = result.tools.find(
+        (t) => t.name === "update_task_position",
+      );
+      expect(updateSpatialTool).toBeDefined();
+      expect(updateSpatialTool?.inputSchema).toMatchObject({
+        type: "object",
+        required: ["taskId", "x", "y"],
       });
     });
   });
@@ -1114,6 +1159,345 @@ describe("MCP POST / (JSON-RPC)", () => {
       const repoData = JSON.parse(result.content[0].text);
       expect(repoData.count).toBe(0);
       expect(repoData.repositories).toHaveLength(0);
+    });
+  });
+
+  describe("tools/call - spatial canvas tools (list_task_positions & update_task_position)", () => {
+    async function callMcpTool(
+      sessionId: string,
+      id: number,
+      name: string,
+      args: Record<string, unknown>,
+    ): Promise<{
+      content: Array<{ type: string; text: string }>;
+      isError?: boolean;
+    }> {
+      const res = await mcp.request("/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "mcp-session-id": sessionId,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: {
+            name,
+            arguments: args,
+          },
+        }),
+      });
+      if (res.status !== 200) {
+        throw new Error(`Expected HTTP 200 from MCP, got ${res.status}`);
+      }
+      const data = (await res.json()) as JsonRpcResponse;
+      return data.result as {
+        content: Array<{ type: string; text: string }>;
+        isError?: boolean;
+      };
+    }
+
+    function waitForNextApprovalRequested(): Promise<ApprovalRequest> {
+      return new Promise((resolve) => {
+        const dispose = subscribeControlEvent((event) => {
+          if (event.type === "control-approval-requested") {
+            dispose();
+            resolve(event.request);
+          }
+        });
+      });
+    }
+
+    test("update_task_position (auto) persists position, broadcasts SSE, preserves Task.status, and list_task_positions filters by repositoryId", async () => {
+      await createRepository("repo-1", "Repo One");
+      await createRepository("repo-2", "Repo Two");
+      await createTask("task-r1", "repo-1", "Spatial Task 1", "TODO");
+      await createTask("task-r2", "repo-2", "Spatial Task 2", "InProgress");
+      const sessionId = await initializeSession();
+
+      const spatialEvents: SpatialEvent[] = [];
+      const disposeSpatial = subscribeSpatialEvent((ev) => {
+        spatialEvents.push(ev);
+      });
+
+      try {
+        // Initially empty and strictly read-only
+        const initialList = await callMcpTool(
+          sessionId,
+          1,
+          "list_task_positions",
+          {},
+        );
+        expect(initialList.isError).toBeUndefined();
+        expect(JSON.parse(initialList.content[0].text)).toEqual({
+          positions: [],
+        });
+
+        // Update positions for tasks across two repos
+        const update1 = await callMcpTool(
+          sessionId,
+          2,
+          "update_task_position",
+          { taskId: "task-r1", x: 420.5, y: 180 },
+        );
+        expect(update1.isError).toBeUndefined();
+        const body1 = JSON.parse(update1.content[0].text);
+        expect(body1.position).toMatchObject({
+          taskId: "task-r1",
+          x: 420.5,
+          y: 180,
+          zIndex: 1,
+        });
+
+        const update2 = await callMcpTool(
+          sessionId,
+          3,
+          "update_task_position",
+          { taskId: "task-r2", x: 760, y: 310, zIndex: 10 },
+        );
+        expect(update2.isError).toBeUndefined();
+        const body2 = JSON.parse(update2.content[0].text);
+        expect(body2.position).toMatchObject({
+          taskId: "task-r2",
+          x: 760,
+          y: 310,
+          zIndex: 10,
+        });
+
+        // Task status remains completely untouched
+        const taskRow = db
+          .select()
+          .from(tasks)
+          .where(eq(tasks.id, "task-r1"))
+          .get();
+        expect(taskRow?.status).toBe("TODO");
+
+        // Broadcasted two spatial-position-updated events
+        expect(spatialEvents).toHaveLength(2);
+        expect(spatialEvents[0]).toMatchObject({
+          type: "spatial-position-updated",
+          position: { taskId: "task-r1", x: 420.5, y: 180, zIndex: 1 },
+        });
+        expect(spatialEvents[1]).toMatchObject({
+          type: "spatial-position-updated",
+          position: { taskId: "task-r2", x: 760, y: 310, zIndex: 10 },
+        });
+
+        // Unfiltered list returns both; repositoryId filter returns only repo-1
+        const allList = await callMcpTool(
+          sessionId,
+          4,
+          "list_task_positions",
+          {},
+        );
+        expect(allList.isError).toBeUndefined();
+        expect(JSON.parse(allList.content[0].text).positions).toHaveLength(2);
+
+        const repo1List = await callMcpTool(
+          sessionId,
+          5,
+          "list_task_positions",
+          { repositoryId: "repo-1" },
+        );
+        expect(repo1List.isError).toBeUndefined();
+        const repo1Positions = JSON.parse(repo1List.content[0].text).positions;
+        expect(repo1Positions).toHaveLength(1);
+        expect(repo1Positions[0].taskId).toBe("task-r1");
+      } finally {
+        disposeSpatial();
+      }
+    });
+
+    test("maxTier=read allows list_task_positions and blocks update_task_position with PERMISSION_DENIED", async () => {
+      await createRepository("repo-1", "Repo One");
+      await createTask("task-read-gate", "repo-1", "Gated Task");
+      updateControlPolicy({ maxTier: "read", mode: "auto", locked: false });
+      const sessionId = await initializeSession();
+
+      const spatialEvents: SpatialEvent[] = [];
+      const disposeSpatial = subscribeSpatialEvent((ev) => {
+        spatialEvents.push(ev);
+      });
+
+      try {
+        const listed = await callMcpTool(
+          sessionId,
+          1,
+          "list_task_positions",
+          {},
+        );
+        expect(listed.isError).toBeUndefined();
+
+        const blocked = await callMcpTool(
+          sessionId,
+          2,
+          "update_task_position",
+          { taskId: "task-read-gate", x: 300, y: 200 },
+        );
+        expect(blocked.isError).toBe(true);
+        expect(JSON.parse(blocked.content[0].text).error).toBe(
+          ControlErrorCode.PERMISSION_DENIED,
+        );
+        expect(db.select().from(taskSpatialPositions).all()).toHaveLength(0);
+        expect(spatialEvents).toHaveLength(0);
+      } finally {
+        disposeSpatial();
+      }
+    });
+
+    test("locked=true (Take back control) blocks update_task_position with CONTROL_REVOKED while list_task_positions remains allowed", async () => {
+      await createRepository("repo-1", "Repo One");
+      await createTask("task-locked", "repo-1", "Locked Task");
+      updateControlPolicy({ maxTier: "full", mode: "auto", locked: false });
+      takeBackControl();
+      const sessionId = await initializeSession();
+
+      const listed = await callMcpTool(sessionId, 1, "list_task_positions", {});
+      expect(listed.isError).toBeUndefined();
+
+      const blocked = await callMcpTool(sessionId, 2, "update_task_position", {
+        taskId: "task-locked",
+        x: 500,
+        y: 250,
+      });
+      expect(blocked.isError).toBe(true);
+      expect(JSON.parse(blocked.content[0].text).error).toBe(
+        ControlErrorCode.CONTROL_REVOKED,
+      );
+      expect(db.select().from(taskSpatialPositions).all()).toHaveLength(0);
+    });
+
+    test("mode=ask suspends update_task_position; Approve persists + broadcasts SSE, Deny returns APPROVAL_DENIED with no side effects", async () => {
+      await createRepository("repo-1", "Repo One");
+      await createTask("task-ask", "repo-1", "Ask Mode Task");
+      updateControlPolicy({ maxTier: "write", mode: "ask", locked: false });
+      const sessionId = await initializeSession();
+
+      const spatialEvents: SpatialEvent[] = [];
+      const disposeSpatial = subscribeSpatialEvent((ev) => {
+        spatialEvents.push(ev);
+      });
+
+      try {
+        // Read tool bypasses ask approval immediately
+        const listed = await callMcpTool(
+          sessionId,
+          1,
+          "list_task_positions",
+          {},
+        );
+        expect(listed.isError).toBeUndefined();
+
+        // 1) Approve flow
+        const approveReady = waitForNextApprovalRequested();
+        const approvePromise = callMcpTool(
+          sessionId,
+          2,
+          "update_task_position",
+          { taskId: "task-ask", x: 640, y: 320 },
+        );
+
+        const pendingApprove = await approveReady;
+        expect(pendingApprove.toolName).toBe("update_task_position");
+        expect(pendingApprove.tier).toBe("write");
+        // No persistence before decision
+        expect(db.select().from(taskSpatialPositions).all()).toHaveLength(0);
+
+        const approveRes = await control.request(
+          `/approvals/${pendingApprove.id}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ decision: "approve" }),
+          },
+        );
+        expect(approveRes.status).toBe(200);
+
+        const approvedResult = await approvePromise;
+        expect(approvedResult.isError).toBeUndefined();
+        expect(
+          JSON.parse(approvedResult.content[0].text).position,
+        ).toMatchObject({
+          taskId: "task-ask",
+          x: 640,
+          y: 320,
+          zIndex: 1,
+        });
+        expect(spatialEvents).toHaveLength(1);
+
+        // 2) Deny flow
+        const denyReady = waitForNextApprovalRequested();
+        const denyPromise = callMcpTool(sessionId, 3, "update_task_position", {
+          taskId: "task-ask",
+          x: 999,
+          y: 999,
+        });
+
+        const pendingDeny = await denyReady;
+        const denyRes = await control.request(`/approvals/${pendingDeny.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision: "deny", reason: "Keep layout" }),
+        });
+        expect(denyRes.status).toBe(200);
+
+        const deniedResult = await denyPromise;
+        expect(deniedResult.isError).toBe(true);
+        expect(JSON.parse(deniedResult.content[0].text).error).toBe(
+          ControlErrorCode.APPROVAL_DENIED,
+        );
+        // Coordinates stay at (640, 320), no additional SSE emitted
+        const saved = db
+          .select()
+          .from(taskSpatialPositions)
+          .where(eq(taskSpatialPositions.taskId, "task-ask"))
+          .get();
+        expect(saved?.x).toBe(640);
+        expect(saved?.y).toBe(320);
+        expect(spatialEvents).toHaveLength(1);
+      } finally {
+        disposeSpatial();
+      }
+    });
+
+    test("returns BAD_REQUEST on invalid coordinates and NOT_FOUND on missing task", async () => {
+      await createRepository("repo-1", "Repo One");
+      await createTask("task-valid", "repo-1", "Valid Task");
+      const sessionId = await initializeSession();
+
+      // Out-of-bounds X coordinate
+      const outOfBounds = await callMcpTool(
+        sessionId,
+        1,
+        "update_task_position",
+        { taskId: "task-valid", x: 250000, y: 100 },
+      );
+      expect(outOfBounds.isError).toBe(true);
+      expect(JSON.parse(outOfBounds.content[0].text).error).toBe("BAD_REQUEST");
+
+      // Non-integer zIndex
+      const badZ = await callMcpTool(sessionId, 2, "update_task_position", {
+        taskId: "task-valid",
+        x: 100,
+        y: 100,
+        zIndex: 1.5,
+      });
+      expect(badZ.isError).toBe(true);
+      expect(JSON.parse(badZ.content[0].text).error).toBe("BAD_REQUEST");
+
+      // Non-existent task
+      const missingTask = await callMcpTool(
+        sessionId,
+        3,
+        "update_task_position",
+        { taskId: "non-existent-task", x: 100, y: 100 },
+      );
+      expect(missingTask.isError).toBe(true);
+      expect(JSON.parse(missingTask.content[0].text)).toEqual({
+        error: "NOT_FOUND",
+        message: "Task not found",
+      });
     });
   });
 

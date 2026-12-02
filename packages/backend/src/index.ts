@@ -16,6 +16,7 @@ import projects from "./routes/projects";
 import repositories from "./routes/repositories";
 import settings from "./routes/settings";
 import sounds from "./routes/sounds";
+import spatial from "./routes/spatial";
 import { repositoryTasks, taskById } from "./routes/tasks";
 
 runMigrations();
@@ -110,6 +111,7 @@ app.route("/v1/projects", projectEpics);
 app.route("/v1/repositories", repositories);
 app.route("/v1/repositories", repositoryTasks);
 app.route("/v1/tasks", taskById);
+app.route("/v1/spatial", spatial);
 app.route("/v1/control", control);
 app.route("/v1/epics", epicById);
 app.route("/v1/filesystem", filesystem);
@@ -193,6 +195,9 @@ const hostname = process.env.HOST || "::";
 export const server = Bun.serve({
   port,
   hostname,
+  // SSE 心跳周期为 30s 且 MCP ask 审批最长等待 60s，将 idleTimeout 设为 120s
+  // （高于默认 10s，同时避免 0 导致空闲 REST 连接永不回收）。
+  idleTimeout: 120,
   fetch: app.fetch,
 });
 
