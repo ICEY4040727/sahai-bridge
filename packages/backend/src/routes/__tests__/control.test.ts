@@ -62,6 +62,7 @@ import {
 import { getLinkedTaskForSession } from "../../services/session-links";
 import control from "../control";
 import mcp from "../mcp";
+import { subscribeTaskEvents } from "../tasks";
 
 function resetState(): void {
   // settings 表中的 control.policy 不在既有测试的清理范围内，需显式清掉，
@@ -826,6 +827,7 @@ describe("control-gate unit: async approval queue (R2b)", () => {
       {
         title: "Safe title",
         apiKey: secretVal,
+        note: `Authorization: Bearer ${secretVal}`,
         nested: {
           accessToken: secretVal,
           password: "my-password",
@@ -844,6 +846,7 @@ describe("control-gate unit: async approval queue (R2b)", () => {
     expect(snapshot[0]?.arguments).toEqual({
       title: "Safe title",
       apiKey: "[REDACTED]",
+      note: expect.not.stringContaining(secretVal),
       nested: {
         accessToken: "[REDACTED]",
         password: "[REDACTED]",
@@ -861,6 +864,34 @@ describe("control-gate unit: async approval queue (R2b)", () => {
     resolveApproval("req-redact", "deny");
     await promise;
     collector.dispose();
+  });
+
+  test("tightening maxTier while a request is pending revokes it and blocks approve", async () => {
+    const collector = collectControlEvents();
+    const pendingPromise = requestAsyncApproval(
+      "req-tier-tighten",
+      "create_task",
+      {},
+      "write",
+      5000,
+    );
+    expect(listPendingApprovals()).toHaveLength(1);
+
+    updateControlPolicy({ maxTier: "read" });
+    expect(await pendingPromise).toBe("revoked");
+    expect(listPendingApprovals()).toEqual([]);
+
+    // 已撤销后再次 approve 不能复活请求。
+    expect(resolveApproval("req-tier-tighten", "approve")).toBe(false);
+    collector.dispose();
+    expect(
+      collector.events.some(
+        (event) =>
+          event.type === "control-approval-resolved" &&
+          event.requestId === "req-tier-tighten" &&
+          event.reason === ControlErrorCode.CONTROL_REVOKED,
+      ),
+    ).toBe(true);
   });
 
   test("takeBackControl and PATCH locked=true immediately revoke all pending approvals", async () => {
@@ -1009,6 +1040,87 @@ describe("REST /v1/control/approvals (R2b)", () => {
 // ---------------------------------------------------------------------------
 
 describe("MCP e2e: ask mode async approval flow (R2b)", () => {
+  test("tightening maxTier while a request is suspended revokes approval and blocks execution", async () => {
+    seedRepository();
+    setPolicy({ mode: "ask", maxTier: "write" });
+    const sessionId = await initializeSession();
+
+    const approvalReady = waitForNextApprovalRequested();
+    const toolCallPromise = callMcpTool(sessionId, 1, "create_task", {
+      repositoryId: "repo-1",
+      title: "Revoked by tier tightening",
+      executor: "ClaudeCode",
+      branchName: "feature/revoked-tier-tighten",
+    });
+    const pending = await approvalReady;
+    expect(countTasks()).toBe(0);
+
+    const patchRes = await control.request("/policy", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ maxTier: "read" }),
+    });
+    expect(patchRes.status).toBe(200);
+
+    // 审批者尝试 approve 时请求已被撤销；即使竞态通过，入口二次门禁也必须拦截。
+    await control.request(`/approvals/${pending.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision: "approve" }),
+    });
+    const result = await toolCallPromise;
+    expect(parseBlockedPayload(result).error).toBe(
+      ControlErrorCode.CONTROL_REVOKED,
+    );
+    expect(countTasks()).toBe(0);
+  });
+
+  test("deleting the MCP session while approval is pending prevents tool execution", async () => {
+    seedRepository();
+    setPolicy({ mode: "ask", maxTier: "write" });
+    const sessionId = await initializeSession();
+
+    const approvalReady = waitForNextApprovalRequested();
+    // 会话已删除时 tools/call 返回空响应体，且不应产生任何业务副作用。
+    const deletedSessionCall = mcp.request("/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "mcp-session-id": sessionId,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "create_task",
+          arguments: {
+            repositoryId: "repo-1",
+            title: "Session deleted during approval",
+            executor: "ClaudeCode",
+            branchName: "feature/session-deleted",
+          },
+        },
+      }),
+    });
+    const pending = await approvalReady;
+
+    await mcp.request("/", {
+      method: "DELETE",
+      headers: { "mcp-session-id": sessionId },
+    });
+    await control.request(`/approvals/${pending.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision: "approve" }),
+    });
+
+    const response = await deletedSessionCall;
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("");
+    expect(countTasks()).toBe(0);
+  });
+
   test("read tools execute immediately in ask mode without queuing approvals", async () => {
     seedRepository();
     setPolicy({ mode: "ask", maxTier: "full" });
@@ -1208,6 +1320,10 @@ describe("MCP e2e: assign_session_to_task (R2b)", () => {
     const unsubscribe = subscribeLiveSessions(SSE_SUBSCRIPTION_KEY, (event) => {
       liveEvents.push(event);
     });
+    const taskEvents: unknown[] = [];
+    const unsubscribeTasks = subscribeTaskEvents((event) => {
+      taskEvents.push(event);
+    });
 
     const result = await callMcpTool(
       mcpSessionId,
@@ -1219,6 +1335,7 @@ describe("MCP e2e: assign_session_to_task (R2b)", () => {
       },
     );
     unsubscribe();
+    unsubscribeTasks();
 
     expect(result.isError).toBeUndefined();
     const body = JSON.parse(result.content[0].text) as {
@@ -1259,6 +1376,17 @@ describe("MCP e2e: assign_session_to_task (R2b)", () => {
         event.session.linkedTaskId === "task-link-1",
     );
     expect(patchEvents).toHaveLength(1);
+    expect(
+      taskEvents.some(
+        (event) =>
+          typeof event === "object" &&
+          event !== null &&
+          "type" in event &&
+          (event as { type: string }).type === "task-created" &&
+          "task" in event &&
+          (event as { task: { id: string } }).task.id === "task-link-1",
+      ),
+    ).toBe(true);
   });
 
   test("validates arguments and surfaces NOT_FOUND / ALREADY_LINKED cleanly", async () => {

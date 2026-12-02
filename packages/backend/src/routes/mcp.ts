@@ -14,6 +14,7 @@ import {
 import { db } from "../db/client";
 import { executionLogs, repositories, tasks } from "../db/schema";
 import { broadcastSessionPatch } from "../live-sessions/events";
+import { redact } from "../live-sessions/secrets";
 import { liveSessionStore } from "../live-sessions/store";
 import {
   assertMcpToolAllowed,
@@ -26,7 +27,7 @@ import {
   updateTask,
   withExecutingStatus,
 } from "../services/task";
-import { eventHandler } from "./tasks";
+import { broadcastTaskAggregateChanged, eventHandler } from "./tasks";
 
 const AssignSessionToTaskInput = z.object({
   taskId: z.string().min(1),
@@ -150,7 +151,11 @@ mcp.post("/", async (c) => {
   // Process each request
   for (const request of requests) {
     try {
-      const response = await handleJsonRpcRequest(request);
+      const response = await handleJsonRpcRequest(
+        request,
+        c.req.raw.signal,
+        sessionId,
+      );
       if (response) {
         responses.push(response);
       }
@@ -221,6 +226,8 @@ mcp.delete("/", (c) => {
 
 async function handleJsonRpcRequest(
   request: JsonRpcRequest,
+  abortSignal: AbortSignal,
+  sessionId: string | undefined,
 ): Promise<JsonRpcResponse | null> {
   const { method, params, id } = request;
 
@@ -446,12 +453,20 @@ async function handleJsonRpcRequest(
           };
         }
 
+        const requestId = randomUUID();
         const outcome = await requestAsyncApproval(
-          randomUUID(),
+          requestId,
           toolName,
           toolArgs,
           getToolTier(toolName),
         );
+        // 审批完成前客户端可能已断开或会话已删除；避免断连后仍执行写操作。
+        if (abortSignal.aborted) {
+          return null;
+        }
+        if (!(sessionId && sessions.has(sessionId))) {
+          return null;
+        }
         if (outcome !== "approve") {
           const rejection =
             outcome === "deny"
@@ -483,6 +498,31 @@ async function handleJsonRpcRequest(
             },
           };
         }
+        // await 窗口内锁定或档位可能已收紧；执行前二次判定实际执行许可。
+        // ask 模式本身不应二次触发审批（本次请求已被批准），故 APPROVAL_REQUIRED 视为放行。
+        const recheck = assertMcpToolAllowed(toolName);
+        if (
+          !recheck.allowed &&
+          recheck.code !== ControlErrorCode.APPROVAL_REQUIRED
+        ) {
+          const rejection = {
+            error: recheck.code,
+            message: recheck.message,
+          };
+          return {
+            jsonrpc: "2.0",
+            id: id ?? null,
+            result: {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(rejection),
+                },
+              ],
+              isError: true,
+            },
+          };
+        }
       }
 
       try {
@@ -498,8 +538,9 @@ async function handleJsonRpcRequest(
           id: id ?? null,
           error: {
             code: -32603,
-            message:
+            message: redact(
               error instanceof Error ? error.message : "Tool execution failed",
+            ),
           },
         };
       }
@@ -936,6 +977,8 @@ async function executeToolCall(
       if (updatedSession) {
         broadcastSessionPatch(updatedSession);
       }
+      // 看板订阅 /v1/tasks/stream；关联关系变更需触发全局任务快照重拉。
+      broadcastTaskAggregateChanged(taskId);
 
       return {
         content: [

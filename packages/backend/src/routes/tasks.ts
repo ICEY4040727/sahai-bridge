@@ -58,12 +58,50 @@ function broadcastTaskEvent(repositoryId: string, event: TaskEvent): void {
 }
 
 /**
+ * 供跨模块变更（如 MCP assign_session_to_task）触发看板重拉全局快照。
+ * 关联关系写入 external_sessions，没有 task 状态变化，使用 task-created
+ * 作为‘任务聚合视图已变更’信号；AllTaskBoard 收到任意事件都会 mutate /tasks。
+ */
+export function broadcastTaskAggregateChanged(taskId: string): void {
+  const now = new Date();
+  broadcastTaskEvent(GLOBAL_TASK_STREAM_KEY, {
+    type: "task-created",
+    task: {
+      id: taskId,
+      repositoryId: "",
+      title: "",
+      epicId: null,
+      sessionId: null,
+      description: null,
+      status: "TODO",
+      executor: "ClaudeCode",
+      branchName: "",
+      baseBranch: "",
+      worktreePath: null,
+      isExecuting: false,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+      startedAt: null,
+      completedAt: null,
+    },
+    createdAt: now.toISOString(),
+  });
+}
+
+/**
  * 全局任务事件键：GET /v1/tasks/stream 订阅此键。
  * 与 live-sessions 的全局键同构（routes/external-sessions.ts /stream）。
  */
 export const GLOBAL_TASK_STREAM_KEY = "__all_tasks__";
 
 export { eventHandler };
+
+/** Subscribe to the global task stream (used by AllTaskBoard and tests). */
+export function subscribeTaskEvents(
+  callback: (event: TaskEvent) => void,
+): () => void {
+  return taskEventBus.subscribe(GLOBAL_TASK_STREAM_KEY, callback);
+}
 
 function broadcastMessageEvent(taskId: string, event: MessageEvent): void {
   messageEventBus.broadcast(taskId, event);

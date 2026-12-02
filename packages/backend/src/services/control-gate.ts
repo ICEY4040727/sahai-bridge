@@ -15,6 +15,7 @@ import {
 import { db } from "../db/client";
 import { settings } from "../db/schema";
 import { createEventBus } from "../lib/sse";
+import { redact } from "../live-sessions/secrets";
 
 /** settings 表中的私有键；不进入 SETTING_KEYS / 前端 Settings 契约。 */
 export const CONTROL_POLICY_SETTING_KEY = "control.policy";
@@ -46,6 +47,9 @@ function sanitizeApprovalValue(value: unknown): unknown {
     }
     return out;
   }
+  if (typeof value === "string") {
+    return redact(value);
+  }
   return value;
 }
 
@@ -76,13 +80,17 @@ let approvalTimeoutMs = DEFAULT_APPROVAL_TIMEOUT_MS;
 /** 异步审批请求队列（进程内内存，按插入顺序 FIFO）。 */
 const approvalQueue = new Map<string, PendingApprovalEntry>();
 
-function revokeAllPendingApprovals(): void {
+function revokeApprovals(
+  predicate?: (entry: PendingApprovalEntry) => boolean,
+): void {
   if (approvalQueue.size === 0) {
     return;
   }
-  const entries = Array.from(approvalQueue.entries());
-  approvalQueue.clear();
+  const entries = Array.from(approvalQueue.entries()).filter(
+    ([, pending]) => predicate?.(pending) ?? true,
+  );
   for (const [requestId, pending] of entries) {
+    approvalQueue.delete(requestId);
     clearTimeout(pending.timer);
     pending.resolve("revoked");
     broadcastControlEvent({
@@ -92,6 +100,10 @@ function revokeAllPendingApprovals(): void {
       reason: ControlErrorCode.CONTROL_REVOKED,
     });
   }
+}
+
+function revokeAllPendingApprovals(): void {
+  revokeApprovals();
 }
 
 function readStoredPolicy(): ControlPolicy {
@@ -152,6 +164,12 @@ export function updateControlPolicy(
   broadcastControlEvent({ type: "control-policy-changed", policy: next });
   if (next.locked) {
     revokeAllPendingApprovals();
+  } else {
+    // 收紧档位时撤销已不再符合权限的挂起审批（例如 write 请求等待时 maxTier 降到 read）。
+    revokeApprovals(
+      ({ request }) =>
+        CONTROL_TIER_RANK[request.tier] > CONTROL_TIER_RANK[next.maxTier],
+    );
   }
   return { policy: next };
 }
@@ -276,7 +294,7 @@ export function requestAsyncApproval(
   });
 }
 
-/** 解决单条挂起审批；若请求不存在或已过期/已解决则返回 false。 */
+/** 解决单条挂起审批；请求已不再满足当前策略时按 CONTROL_REVOKED 撤销。 */
 export function resolveApproval(
   requestId: string,
   decision: ApprovalDecision,
@@ -285,6 +303,14 @@ export function resolveApproval(
   const pending = approvalQueue.get(requestId);
   if (!pending) {
     return false;
+  }
+  const policy = getControlPolicy();
+  if (
+    policy.locked ||
+    CONTROL_TIER_RANK[pending.request.tier] > CONTROL_TIER_RANK[policy.maxTier]
+  ) {
+    revokeApprovals((entry) => entry === pending);
+    return true;
   }
   clearTimeout(pending.timer);
   approvalQueue.delete(requestId);
