@@ -2,15 +2,24 @@ import { randomUUID } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { z } from "zod";
 import {
+  ControlErrorCode,
   canTransition,
   describeIllegalTransition,
+  getToolTier,
   Task,
   UpdateTaskStatusInput,
 } from "../../../shared/index.js";
 import { db } from "../db/client";
 import { executionLogs, repositories, tasks } from "../db/schema";
-import { assertMcpToolAllowed } from "../services/control-gate";
+import { broadcastSessionPatch } from "../live-sessions/events";
+import { liveSessionStore } from "../live-sessions/store";
+import {
+  assertMcpToolAllowed,
+  requestAsyncApproval,
+} from "../services/control-gate";
+import { findLinkableTask, linkSessionToTask } from "../services/session-links";
 import {
   resumeTask,
   startTask,
@@ -18,6 +27,11 @@ import {
   withExecutingStatus,
 } from "../services/task";
 import { eventHandler } from "./tasks";
+
+const AssignSessionToTaskInput = z.object({
+  taskId: z.string().min(1),
+  sessionId: z.string().min(1),
+});
 
 // Session storage for MCP
 interface McpSession {
@@ -378,6 +392,25 @@ async function handleJsonRpcRequest(
                 required: ["taskId", "status"],
               },
             },
+            {
+              name: "assign_session_to_task",
+              description:
+                "Manually link an external live session to a Kanban task. Validates repository consistency and broadcasts live session updates.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  taskId: {
+                    type: "string",
+                    description: "UUID of the target Kanban task",
+                  },
+                  sessionId: {
+                    type: "string",
+                    description: "ID of the external live session to link",
+                  },
+                },
+                required: ["taskId", "sessionId"],
+              },
+            },
           ],
         },
       };
@@ -390,26 +423,66 @@ async function handleJsonRpcRequest(
       const toolName = toolParams.name;
       const toolArgs = toolParams.arguments || {};
 
-      // R2a 单入口门禁：所有工具在 executeToolCall 之前统一判定，
-      // 拒绝结果沿用 MCP 工具内联错误格式（result.isError: true）。
+      // R2a / R2b 单入口门禁：所有工具在 executeToolCall 之前统一判定；
+      // 若命中 ask 模式（APPROVAL_REQUIRED），挂起请求等待前端异步审批。
       const gate = assertMcpToolAllowed(toolName);
       if (!gate.allowed) {
-        return {
-          jsonrpc: "2.0",
-          id: id ?? null,
-          result: {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify({
-                  error: gate.code,
-                  message: gate.message,
-                }),
-              },
-            ],
-            isError: true,
-          },
-        };
+        if (gate.code !== ControlErrorCode.APPROVAL_REQUIRED) {
+          return {
+            jsonrpc: "2.0",
+            id: id ?? null,
+            result: {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    error: gate.code,
+                    message: gate.message,
+                  }),
+                },
+              ],
+              isError: true,
+            },
+          };
+        }
+
+        const outcome = await requestAsyncApproval(
+          randomUUID(),
+          toolName,
+          toolArgs,
+          getToolTier(toolName),
+        );
+        if (outcome !== "approve") {
+          const rejection =
+            outcome === "deny"
+              ? {
+                  error: ControlErrorCode.APPROVAL_DENIED,
+                  message: `User denied execution of ${toolName}`,
+                }
+              : outcome === "timeout"
+                ? {
+                    error: ControlErrorCode.APPROVAL_TIMEOUT,
+                    message: `Approval timed out for ${toolName}`,
+                  }
+                : {
+                    error: ControlErrorCode.CONTROL_REVOKED,
+                    message:
+                      "Control has been taken back; pending approval was revoked",
+                  };
+          return {
+            jsonrpc: "2.0",
+            id: id ?? null,
+            result: {
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(rejection),
+                },
+              ],
+              isError: true,
+            },
+          };
+        }
       }
 
       try {
@@ -764,6 +837,120 @@ async function executeToolCall(
       const task = Task.parse(withExecutingStatus(result.data));
       return {
         content: [{ type: "text", text: formatTask(task) }],
+      };
+    }
+
+    case "assign_session_to_task": {
+      const parsed = AssignSessionToTaskInput.safeParse(args);
+      if (!parsed.success) {
+        const first = parsed.error.issues[0];
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "VALIDATION_ERROR",
+                message: first
+                  ? `${first.path.join(".") || "input"}: ${first.message}`
+                  : "Invalid assign_session_to_task arguments",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const { taskId, sessionId } = parsed.data;
+      const session = await liveSessionStore.get(sessionId);
+      if (!session) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "NOT_FOUND",
+                message: "External session not found",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const task = await findLinkableTask(taskId);
+      if (!task) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "NOT_FOUND",
+                message: "Task not found",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const outcome = await linkSessionToTask(
+        session,
+        {
+          id: task.id,
+          title: task.title,
+          status: task.status,
+          repositoryId: task.repositoryId,
+          repositoryName: task.repositoryName,
+        },
+        task.repositoryPath,
+      );
+
+      if (!outcome.ok) {
+        const errorPayload =
+          outcome.error.reason === "TASK_NOT_FOUND"
+            ? { error: "NOT_FOUND", message: "Task not found" }
+            : outcome.error.reason === "SESSION_NOT_FOUND"
+              ? { error: "NOT_FOUND", message: "External session not found" }
+              : outcome.error.reason === "REPOSITORY_MISMATCH"
+                ? {
+                    error: "REPOSITORY_MISMATCH",
+                    message: "Session and task are not in the same repository",
+                  }
+                : {
+                    error: "ALREADY_LINKED",
+                    message: "Session is already linked to another task",
+                    existingTaskId: outcome.error.existingTaskId,
+                  };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(errorPayload),
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const updatedSession = await liveSessionStore.get(sessionId);
+      if (updatedSession) {
+        broadcastSessionPatch(updatedSession);
+      }
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                sessionId: session.id,
+                linkedTask: outcome.linkedTask,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
       };
     }
 

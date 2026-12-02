@@ -57,6 +57,7 @@ const MCP_TOOL_TIER_ENTRIES: readonly (readonly [string, ControlTier])[] = [
   ["update_task_status", "write"],
   ["start_task", "manage"],
   ["resume_task", "manage"],
+  ["assign_session_to_task", "write"],
 ];
 
 /** MCP 工具 → 所需最低档位（静态映射，唯一真源）。 */
@@ -77,9 +78,24 @@ export const ControlErrorCode = {
   CONTROL_REVOKED: "CONTROL_REVOKED",
   PERMISSION_DENIED: "PERMISSION_DENIED",
   APPROVAL_REQUIRED: "APPROVAL_REQUIRED",
+  APPROVAL_DENIED: "APPROVAL_DENIED",
+  APPROVAL_TIMEOUT: "APPROVAL_TIMEOUT",
 } as const;
 export type ControlErrorCode =
   (typeof ControlErrorCode)[keyof typeof ControlErrorCode];
+
+export const ApprovalDecision = z.enum(["approve", "deny"]);
+export type ApprovalDecision = z.infer<typeof ApprovalDecision>;
+
+export const ApprovalRequest = z.object({
+  id: z.string(),
+  toolName: z.string(),
+  tier: ControlTier,
+  arguments: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+});
+export type ApprovalRequest = z.infer<typeof ApprovalRequest>;
 
 /** 策略变更事件：控制条收到后 mutate SWR 快照。 */
 export const ControlPolicyChangedEventSchema = z.object({
@@ -101,8 +117,30 @@ export type ControlActionBlockedEvent = z.infer<
   typeof ControlActionBlockedEventSchema
 >;
 
+/** 异步审批请求事件。 */
+export const ControlApprovalRequestedEventSchema = z.object({
+  type: z.literal("control-approval-requested"),
+  request: ApprovalRequest,
+});
+export type ControlApprovalRequestedEvent = z.infer<
+  typeof ControlApprovalRequestedEventSchema
+>;
+
+/** 异步审批解决事件。 */
+export const ControlApprovalResolvedEventSchema = z.object({
+  type: z.literal("control-approval-resolved"),
+  requestId: z.string(),
+  decision: ApprovalDecision.optional(),
+  reason: z.string().optional(),
+});
+export type ControlApprovalResolvedEvent = z.infer<
+  typeof ControlApprovalResolvedEventSchema
+>;
+
 export const ControlEventSchema = z.discriminatedUnion("type", [
   ControlPolicyChangedEventSchema,
   ControlActionBlockedEventSchema,
+  ControlApprovalRequestedEventSchema,
+  ControlApprovalResolvedEventSchema,
 ]);
 export type ControlEvent = z.infer<typeof ControlEventSchema>;

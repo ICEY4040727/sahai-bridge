@@ -11,6 +11,7 @@ import {
 import { useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { cn } from "../lib/utils";
+import { ApprovalDialog } from "./ApprovalDialog";
 import { ControlBar } from "./ControlBar";
 
 export function Layout() {
@@ -103,6 +104,7 @@ export function Layout() {
       </header>
       <main className="container mx-auto px-4 py-6">
         <Outlet />
+        <ApprovalDialog />
       </main>
     </div>
   );

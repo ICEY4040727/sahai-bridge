@@ -253,7 +253,7 @@ describe("MCP POST / (JSON-RPC)", () => {
         }>;
       };
       expect(result.tools).toBeArray();
-      expect(result.tools).toHaveLength(7);
+      expect(result.tools).toHaveLength(8);
 
       const toolNames = result.tools.map((t) => t.name);
       expect(toolNames).toContain("create_task");
@@ -263,12 +263,22 @@ describe("MCP POST / (JSON-RPC)", () => {
       expect(toolNames).toContain("get_task_logs");
       expect(toolNames).toContain("list_repositories");
       expect(toolNames).toContain("update_task_status");
+      expect(toolNames).toContain("assign_session_to_task");
 
       const updateTool = result.tools.find(
         (t) => t.name === "update_task_status",
       );
       expect(updateTool).toBeDefined();
       expect(updateTool?.inputSchema).toBeDefined();
+
+      const assignTool = result.tools.find(
+        (t) => t.name === "assign_session_to_task",
+      );
+      expect(assignTool).toBeDefined();
+      expect(assignTool?.inputSchema).toMatchObject({
+        type: "object",
+        required: ["taskId", "sessionId"],
+      });
     });
   });
 

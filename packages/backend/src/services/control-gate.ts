@@ -1,22 +1,14 @@
-/**
- * MCP 反向控制门禁（R2a）——单入口判定逻辑。
- *
- * 只有 `routes/mcp.ts` 的 `tools/call` 分支调用 `assertMcpToolAllowed`；
- * 各工具 handler 内不散落权限判断。判定顺序固定：
- *   ① locked && 非 read → CONTROL_REVOKED
- *   ② 工具档位 > maxTier → PERMISSION_DENIED
- *   ③ mode==="ask" && 非 read → APPROVAL_REQUIRED（R2b 弹窗预留）
- *   ④ 放行
- *
- * 策略存在 `settings` 表的私有键 `control.policy`，不改 tasks 表、不加迁移。
- */
 import { eq } from "drizzle-orm";
 import {
+  type ApprovalDecision,
+  type ApprovalRequest,
   CONTROL_TIER_RANK,
+  ControlErrorCode,
   type ControlEvent,
   type ControlPolicy,
   type ControlPolicyInput,
   ControlPolicy as ControlPolicySchema,
+  type ControlTier,
   DEFAULT_CONTROL_POLICY,
   getToolTier,
 } from "../../../shared/index.js";
@@ -27,7 +19,43 @@ import { createEventBus } from "../lib/sse";
 /** settings 表中的私有键；不进入 SETTING_KEYS / 前端 Settings 契约。 */
 export const CONTROL_POLICY_SETTING_KEY = "control.policy";
 
-/** 独立事件总线：与 TaskEvent 解耦，控制条订阅 /v1/control/stream。 */
+/** 默认异步审批超时（60 秒）；单测/e2e 可通过注入缩短至亚秒级。 */
+export const DEFAULT_APPROVAL_TIMEOUT_MS = 60_000;
+
+export type ApprovalOutcome = "approve" | "deny" | "timeout" | "revoked";
+
+type PendingApprovalEntry = {
+  request: ApprovalRequest;
+  resolve: (outcome: ApprovalOutcome) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+const SENSITIVE_ARG_KEY_PATTERN =
+  /(?:token|secret|password|passwd|api[_-]?key|authorization|cookie|credential|private[_-]?key)/i;
+
+function sanitizeApprovalValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeApprovalValue);
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = SENSITIVE_ARG_KEY_PATTERN.test(k)
+        ? "[REDACTED]"
+        : sanitizeApprovalValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function sanitizeApprovalArguments(
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  return sanitizeApprovalValue(args) as Record<string, unknown>;
+}
+
+/** 独立事件总线：与 TaskEvent 解耦，控制条与审批弹窗订阅 /v1/control/stream。 */
 const controlEventBus = createEventBus<ControlEvent>();
 
 export const controlEventSubscriptionKey = "__control__";
@@ -43,6 +71,28 @@ function broadcastControlEvent(event: ControlEvent): void {
 }
 
 let cachedPolicy: ControlPolicy | null = null;
+let approvalTimeoutMs = DEFAULT_APPROVAL_TIMEOUT_MS;
+
+/** 异步审批请求队列（进程内内存，按插入顺序 FIFO）。 */
+const approvalQueue = new Map<string, PendingApprovalEntry>();
+
+function revokeAllPendingApprovals(): void {
+  if (approvalQueue.size === 0) {
+    return;
+  }
+  const entries = Array.from(approvalQueue.entries());
+  approvalQueue.clear();
+  for (const [requestId, pending] of entries) {
+    clearTimeout(pending.timer);
+    pending.resolve("revoked");
+    broadcastControlEvent({
+      type: "control-approval-resolved",
+      requestId,
+      decision: "deny",
+      reason: ControlErrorCode.CONTROL_REVOKED,
+    });
+  }
+}
 
 function readStoredPolicy(): ControlPolicy {
   const rows = db
@@ -88,7 +138,7 @@ function persistPolicy(policy: ControlPolicy): void {
 
 export type UpdateControlPolicyResult = { policy: ControlPolicy };
 
-/** 部分更新策略并广播 `control-policy-changed`。 */
+/** 部分更新策略并广播 `control-policy-changed`；若进入锁定态则立即撤销所有挂起审批。 */
 export function updateControlPolicy(
   input: ControlPolicyInput,
 ): UpdateControlPolicyResult {
@@ -100,10 +150,13 @@ export function updateControlPolicy(
   };
   persistPolicy(next);
   broadcastControlEvent({ type: "control-policy-changed", policy: next });
+  if (next.locked) {
+    revokeAllPendingApprovals();
+  }
   return { policy: next };
 }
 
-/** 一键收回：仅将 locked 置为 true，其余档位/模式保持不变。 */
+/** 一键收回：仅将 locked 置为 true，其余档位/模式保持不变，并联动撤销所有待审批请求。 */
 export function takeBackControl(): UpdateControlPolicyResult {
   return updateControlPolicy({ locked: true });
 }
@@ -152,7 +205,7 @@ export function assertMcpToolAllowed(toolName: string): GateDecision {
     };
   }
 
-  // ③ 审批模式：R2b 弹窗预留；read 不受影响
+  // ③ 审批模式：由 MCP 入口进入异步审批流；read 不受影响
   if (policy.mode === "ask" && toolTier !== "read") {
     const event: ControlEvent = {
       type: "control-action-blocked",
@@ -171,7 +224,92 @@ export function assertMcpToolAllowed(toolName: string): GateDecision {
   return { allowed: true };
 }
 
-/** 仅供测试：重置内存缓存，使下一次读取重新查 settings 表。 */
+/** 返回当前所有待审批请求快照（按到达顺序 FIFO）。 */
+export function listPendingApprovals(): ApprovalRequest[] {
+  return Array.from(approvalQueue.values(), (entry) => entry.request);
+}
+
+/** 挂起非 read 工具调用，广播 `control-approval-requested` 并等待决策、超时或锁定撤销。 */
+export function requestAsyncApproval(
+  requestId: string,
+  toolName: string,
+  args: Record<string, unknown>,
+  tier: ControlTier,
+  timeoutMs: number = approvalTimeoutMs,
+): Promise<ApprovalOutcome> {
+  if (getControlPolicy().locked) {
+    return Promise.resolve("revoked");
+  }
+
+  const now = Date.now();
+  const request: ApprovalRequest = {
+    id: requestId,
+    toolName,
+    tier,
+    arguments: sanitizeApprovalArguments(args),
+    createdAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + timeoutMs).toISOString(),
+  };
+
+  return new Promise<ApprovalOutcome>((resolve) => {
+    const timer = setTimeout(() => {
+      const pending = approvalQueue.get(requestId);
+      if (!pending) {
+        return;
+      }
+      approvalQueue.delete(requestId);
+      pending.resolve("timeout");
+      broadcastControlEvent({
+        type: "control-approval-resolved",
+        requestId,
+        decision: "deny",
+        reason: ControlErrorCode.APPROVAL_TIMEOUT,
+      });
+    }, timeoutMs);
+
+    approvalQueue.set(requestId, { request, resolve, timer });
+
+    broadcastControlEvent({
+      type: "control-approval-requested",
+      request,
+    });
+  });
+}
+
+/** 解决单条挂起审批；若请求不存在或已过期/已解决则返回 false。 */
+export function resolveApproval(
+  requestId: string,
+  decision: ApprovalDecision,
+  reason?: string,
+): boolean {
+  const pending = approvalQueue.get(requestId);
+  if (!pending) {
+    return false;
+  }
+  clearTimeout(pending.timer);
+  approvalQueue.delete(requestId);
+  pending.resolve(decision);
+
+  broadcastControlEvent({
+    type: "control-approval-resolved",
+    requestId,
+    decision,
+    ...(reason === undefined ? {} : { reason }),
+  });
+  return true;
+}
+
+/** 仅供测试：覆盖默认异步审批超时（传空恢复 60s 默认值）。 */
+export function setApprovalTimeoutForTest(ms?: number): void {
+  approvalTimeoutMs = ms ?? DEFAULT_APPROVAL_TIMEOUT_MS;
+}
+
+/** 仅供测试：重置内存缓存、挂起审批队列与超时配置，使下一次读取重新查 settings 表。 */
 export function resetControlPolicyCache(): void {
+  for (const pending of approvalQueue.values()) {
+    clearTimeout(pending.timer);
+  }
+  approvalQueue.clear();
+  approvalTimeoutMs = DEFAULT_APPROVAL_TIMEOUT_MS;
   cachedPolicy = null;
 }
